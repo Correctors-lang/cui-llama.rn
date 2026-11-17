@@ -333,6 +333,9 @@ cp ./$LLAMA_DIR/common/chat-auto-parser-generator.cpp ./cpp/common/chat-auto-par
 cp ./$LLAMA_DIR/common/chat-diff-analyzer.cpp ./cpp/common/chat-diff-analyzer.cpp
 cp ./$LLAMA_DIR/common/chat-peg-parser.h ./cpp/common/chat-peg-parser.h
 cp ./$LLAMA_DIR/common/chat-peg-parser.cpp ./cpp/common/chat-peg-parser.cpp
+# `chat.cpp` l'inclut depuis la v1.0.0 de l'amont.
+cp ./$LLAMA_DIR/common/chat-tts-norm.h ./cpp/common/chat-tts-norm.h
+cp ./$LLAMA_DIR/common/chat-tts-norm.cpp ./cpp/common/chat-tts-norm.cpp
 # `peg-parser.h` inclut `json-schema.h` depuis l'amont de septembre, lequel
 # s'appuie sur `json.h` : deux paires que la liste de copie ignorait (montée
 # vers v0.7.0, 2026-10-24). Les autres absents de common/ — arg, console,
@@ -636,6 +639,34 @@ done
 # première ligne (vu le 2026-10-24, à la montée vers v0.7.0).
 GGML_VERSION_TAG=$(git -C "$LLAMA_DIR" describe --tags --exact-match 2>/dev/null || git -C "$LLAMA_DIR" describe --tags --abbrev=0 2>/dev/null || echo "unknown")
 GGML_VERSION_COMMIT=$(git -C "$LLAMA_DIR" rev-parse --short=7 HEAD)
+# Ce que l'amont a ajouté dans `common/` et que personne n'a tranché.
+#
+# Les fichiers de `common/` sont copiés un par un, et c'est voulu : la moitié
+# d'entre eux n'a de sens que pour les outils en ligne de commande de l'amont
+# (analyse d'arguments, téléchargement, console) et tirerait curl et consorts
+# dans une bibliothèque Android. Mais une liste close rate les ajouts : la
+# v1.0.0 a introduit `chat-tts-norm.h`, que `chat.cpp` inclut, et la panne
+# est sortie au bout de dix minutes de compilation, au fond de ninja.
+#
+# Ce garde-fou ne décide rien — il NOMME, avant la compilation, ce qui est
+# nouveau en amont et ni copié ni écarté sciemment.
+ECARTES_SCIEMMENT="arg console debug download file-lock hf-cache http imatrix-loader llguidance preset subproc"
+nouveautes=""
+for fichier in ./$LLAMA_DIR/common/*.h ./$LLAMA_DIR/common/*.cpp; do
+  nom=$(basename "$fichier")
+  [ -f "./cpp/common/$nom" ] && continue
+  souche="${nom%.*}"
+  case " $ECARTES_SCIEMMENT " in *" $souche "*) continue ;; esac
+  nouveautes="$nouveautes $nom"
+done
+if [ -n "$nouveautes" ]; then
+  echo ""
+  echo "ATTENTION — l'amont a ajouté dans common/ des fichiers ni copiés ni écartés :"
+  for nom in $nouveautes; do echo "    $nom"; done
+  echo "Choisis pour chacun : une ligne de copie ci-dessus, ou son nom dans ECARTES_SCIEMMENT."
+  echo ""
+fi
+
 cat > ./cpp/ggml-version.h <<EOF
 #pragma once
 

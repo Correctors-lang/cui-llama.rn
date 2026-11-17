@@ -224,4 +224,15 @@ lm_ggml_tensor * codec_op_espnet_rel_pos_emb(
     int32_t t,
     int32_t d_model);
 
+// Le masque causal : mettre à −inf les scores d'attention au-dessus de la
+// diagonale, décalée de `n_past`.
+//
+// `lm_ggml_diag_mask_inf` faisait cela, et ggml l'a élaguée le 2026-11-12
+// (« ggml : prune », commit 29dbbad2b) : l'OPÉRATION a disparu, pas seulement
+// son constructeur, donc il n'y a rien à rebrancher — il faut la rebâtir.
+lm_ggml_tensor * codec_op_masque_causal(
+    lm_ggml_context * ctx,
+    lm_ggml_tensor  * scores,
+    int               n_past);
+
 #endif

@@ -201,13 +201,13 @@ static lm_ggml_tensor * codec_q3t_apply_sliding_mask(
     if (ctx_eval == nullptr || attn_scores == nullptr) {
         return nullptr;
     }
-    attn_scores = lm_ggml_diag_mask_inf_inplace(ctx_eval, attn_scores, 0);
+    attn_scores = codec_op_masque_causal(ctx_eval, attn_scores, 0);
     if (window <= 0) {
         return attn_scores;
     }
     const int32_t n_past = std::max(0, window - 1);
     lm_ggml_tensor * t = lm_ggml_cont(ctx_eval, lm_ggml_transpose(ctx_eval, attn_scores));
-    t = lm_ggml_diag_mask_inf_inplace(ctx_eval, t, n_past);
+    t = codec_op_masque_causal(ctx_eval, t, n_past);
     return lm_ggml_cont(ctx_eval, lm_ggml_transpose(ctx_eval, t));
 }
 

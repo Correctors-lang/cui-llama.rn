@@ -630,7 +630,7 @@ lm_ggml_tensor * rda_depth_layer_kv(
     // masks scores[k_idx, q_idx, h] for k_idx > q_idx + n_past, exactly
     // matching when n_past = kv_pos_start.  For T_new=1 the mask is a
     // no-op (k_all length = kv_pos_start+1, all positions visible).
-    scores = lm_ggml_diag_mask_inf(ctx, scores, kv_pos_start);
+    scores = codec_op_masque_causal(ctx, scores, kv_pos_start);
     scores = lm_ggml_soft_max(ctx, scores);
 
     lm_ggml_tensor * v_p = lm_ggml_cont(ctx, lm_ggml_permute(ctx, v_all, 1, 2, 0, 3));
@@ -756,7 +756,9 @@ bool rda_build_depth_step_kv(lm_ggml_context * ctx_eval, void * ud, lm_ggml_tens
     lm_ggml_tensor * head_w = codec_graph_mat_lhs(
         ctx_eval, impl->depth_heads[(size_t) b->head_idx]);
     lm_ggml_tensor * logits = lm_ggml_mul_mat(ctx_eval, head_w, x_last);
-    lm_ggml_mul_mat_set_prec(logits, LM_GGML_PREC_F32);
+    // Voir `lm_attn.cpp` : `lm_ggml_mul_mat_set_prec` a été élaguée, et
+    // `lm_ggml_prec_set_acc` pose exactement le même paramètre.
+    lm_ggml_prec_set_acc(logits, LM_GGML_PREC_F32);
     lm_ggml_set_name(logits, "lm.depth.kv.ck_logits");
     *out = logits;
     return true;

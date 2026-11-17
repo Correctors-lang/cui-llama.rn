@@ -1,0 +1,164 @@
+--- codec/src/ops/lm_ggml_ops.h.orig
++++ codec/src/ops/lm_ggml_ops.h
+@@ -224,4 +224,15 @@
+     int32_t t,
+     int32_t d_model);
+ 
++// Le masque causal : mettre à −inf les scores d'attention au-dessus de la
++// diagonale, décalée de `n_past`.
++//
++// `lm_ggml_diag_mask_inf` faisait cela, et ggml l'a élaguée le 2026-11-12
++// (« ggml : prune », commit 29dbbad2b) : l'OPÉRATION a disparu, pas seulement
++// son constructeur, donc il n'y a rien à rebrancher — il faut la rebâtir.
++lm_ggml_tensor * codec_op_masque_causal(
++    lm_ggml_context * ctx,
++    lm_ggml_tensor  * scores,
++    int               n_past);
++
+ #endif
+--- codec/src/ops/ggml_ops.cpp.orig
++++ codec/src/ops/ggml_ops.cpp
+@@ -776,3 +776,49 @@
+     lm_ggml_tensor * permuted = lm_ggml_cont(ctx, lm_ggml_permute(ctx, stacked, 1, 0, 2, 3));
+     return lm_ggml_reshape_2d(ctx, permuted, d_model, pe_len);
+ }
++
++
++lm_ggml_tensor * codec_op_masque_causal(
++    lm_ggml_context * ctx,
++    lm_ggml_tensor  * scores,
++    int               n_past) {
++
++    // Masquer scores[i0][i1] quand  i0 > i1 + n_past.
++    //
++    // Les `n_past` premières colonnes ne masquent rien ; le reste est un
++    // triangle strictement supérieur de −inf. `lm_ggml_tri` écrit des zéros
++    // hors de la zone qu'elle retient : un remplissage à −inf suivi de
++    // `UPPER` donne donc exactement le masque, et l'addition le reporte sur
++    // les scores en se diffusant sur les dimensions de tête.
++    //
++    // Ce chemin n'est emprunté que par la synthèse vocale, que ce clavier
++    // n'utilise pas. Le portage est écrit pour que la bibliothèque compile et
++    // reste juste ; il n'a pas été éprouvé sur un modèle TTS.
++    const int64_t largeur = scores->ne[0];
++    const int64_t hauteur = scores->ne[1];
++    const int64_t gauche  = n_past > 0 ? std::min<int64_t>(n_past, largeur) : 0;
++
++    if (largeur - gauche <= 0) {
++        return scores;
++    }
++
++    lm_ggml_tensor * droite = lm_ggml_tri(
++        ctx,
++        lm_ggml_fill(ctx,
++            lm_ggml_new_tensor_2d(ctx, LM_GGML_TYPE_F32, largeur - gauche, hauteur),
++            -INFINITY),
++        LM_GGML_TRI_TYPE_UPPER);
++
++    lm_ggml_tensor * masque = droite;
++    if (gauche > 0) {
++        masque = lm_ggml_concat(
++            ctx,
++            lm_ggml_fill(ctx,
++                lm_ggml_new_tensor_2d(ctx, LM_GGML_TYPE_F32, gauche, hauteur),
++                0.0f),
++            droite,
++            /*dim=*/0);
++    }
++
++    return lm_ggml_add(ctx, scores, masque);
++}
+--- codec/src/ops/lm_attn.cpp.orig
++++ codec/src/ops/lm_attn.cpp
+@@ -34,7 +34,7 @@
+ 
+     attn_scores = lm_ggml_scale_inplace(ctx, attn_scores, scale);
+     if (causal) {
+-        attn_scores = lm_ggml_diag_mask_inf_inplace(ctx, attn_scores, 0);
++        attn_scores = codec_op_masque_causal(ctx, attn_scores, 0);
+     }
+     if (params != nullptr && params->n_valid > 0 && params->n_valid < (int32_t) q_dth->ne[1]) {
+         // Padding mask: set scores for keys at positions >= n_valid to -inf.
+@@ -312,7 +312,10 @@
+         // codec_graph_cast_f32 is a no-op for weights already F32.
+         lm_ggml_tensor * w_lhs = codec_graph_cast_f32(ctx, w);
+         lm_ggml_tensor * y     = lm_ggml_mul_mat(ctx, w_lhs, x_2d);
+-        lm_ggml_mul_mat_set_prec(y, LM_GGML_PREC_F32);
++        // `lm_ggml_mul_mat_set_prec` a été élaguée le 2026-11-12 ; elle ne
++        // faisait que poser la précision de l'accumulateur, ce que
++        // `lm_ggml_prec_set_acc` fait à l'identique pour MUL_MAT.
++        lm_ggml_prec_set_acc(y, LM_GGML_PREC_F32);
+         return y;
+     }
+     // 3D per-pos branch: still cast to F32 because the broadcast
+@@ -393,7 +396,7 @@
+ 
+     lm_ggml_tensor * scores = lm_ggml_mul_mat(ctx, k_p, q_p);
+     scores = lm_ggml_scale(ctx, scores, 1.0f / std::sqrt((float) head_dim));
+-    scores = lm_ggml_diag_mask_inf(ctx, scores, /*n_past=*/0);
++    scores = codec_op_masque_causal(ctx, scores, /*n_past=*/0);
+     scores = lm_ggml_soft_max(ctx, scores);
+ 
+     lm_ggml_tensor * v_p = lm_ggml_cont(ctx, lm_ggml_permute(ctx, v, 1, 2, 0, 3));
+--- codec/src/lm/bluemagpie_cfm.cpp.orig
++++ codec/src/lm/bluemagpie_cfm.cpp
+@@ -284,7 +284,7 @@
+     lm_ggml_tensor * k_p = lm_ggml_cont(ctx, lm_ggml_permute(ctx, kk, 0, 2, 1, 3));   // (d, T, n_kv)
+     lm_ggml_tensor * scores = lm_ggml_mul_mat(ctx, k_p, q_p);                       // (T_k, T_q, n_heads)
+     scores = lm_ggml_scale(ctx, scores, 1.0f / std::sqrt((float) head_dim));
+-    scores = lm_ggml_diag_mask_inf(ctx, scores, 0);
++    scores = codec_op_masque_causal(ctx, scores, 0);
+     scores = lm_ggml_soft_max(ctx, scores);
+     lm_ggml_tensor * v_p = lm_ggml_cont(ctx, lm_ggml_permute(ctx, vv, 1, 2, 0, 3));   // (T, d, n_kv)
+     lm_ggml_tensor * attn = lm_ggml_cont(ctx, lm_ggml_permute(ctx, lm_ggml_mul_mat(ctx, v_p, scores), 0, 2, 1, 3));
+--- codec/src/lm/residual_depth_ar.cpp.orig
++++ codec/src/lm/residual_depth_ar.cpp
+@@ -630,7 +630,7 @@
+     // masks scores[k_idx, q_idx, h] for k_idx > q_idx + n_past, exactly
+     // matching when n_past = kv_pos_start.  For T_new=1 the mask is a
+     // no-op (k_all length = kv_pos_start+1, all positions visible).
+-    scores = lm_ggml_diag_mask_inf(ctx, scores, kv_pos_start);
++    scores = codec_op_masque_causal(ctx, scores, kv_pos_start);
+     scores = lm_ggml_soft_max(ctx, scores);
+ 
+     lm_ggml_tensor * v_p = lm_ggml_cont(ctx, lm_ggml_permute(ctx, v_all, 1, 2, 0, 3));
+@@ -756,7 +756,9 @@
+     lm_ggml_tensor * head_w = codec_graph_mat_lhs(
+         ctx_eval, impl->depth_heads[(size_t) b->head_idx]);
+     lm_ggml_tensor * logits = lm_ggml_mul_mat(ctx_eval, head_w, x_last);
+-    lm_ggml_mul_mat_set_prec(logits, LM_GGML_PREC_F32);
++    // Voir `lm_attn.cpp` : `lm_ggml_mul_mat_set_prec` a été élaguée, et
++    // `lm_ggml_prec_set_acc` pose exactement le même paramètre.
++    lm_ggml_prec_set_acc(logits, LM_GGML_PREC_F32);
+     lm_ggml_set_name(logits, "lm.depth.kv.ck_logits");
+     *out = logits;
+     return true;
+--- codec/src/models/bluemagpie_blocks.cpp.orig
++++ codec/src/models/bluemagpie_blocks.cpp
+@@ -152,7 +152,7 @@
+     if (causal) {
+         // causal path: scale, mask, softmax (soft_max_ext has no built-in causal mask)
+         scores = lm_ggml_scale(ctx, scores, kq_scale);
+-        scores = lm_ggml_diag_mask_inf(ctx, scores, 0);
++        scores = codec_op_masque_causal(ctx, scores, 0);
+         scores = lm_ggml_soft_max(ctx, scores);
+     } else {
+         // non-causal (LocDiT/LocEnc): fuse the 1/sqrt(d) scale into soft_max_ext.
+--- codec/src/models/qwen3_tts_tokenizer.cpp.orig
++++ codec/src/models/qwen3_tts_tokenizer.cpp
+@@ -201,13 +201,13 @@
+     if (ctx_eval == nullptr || attn_scores == nullptr) {
+         return nullptr;
+     }
+-    attn_scores = lm_ggml_diag_mask_inf_inplace(ctx_eval, attn_scores, 0);
++    attn_scores = codec_op_masque_causal(ctx_eval, attn_scores, 0);
+     if (window <= 0) {
+         return attn_scores;
+     }
+     const int32_t n_past = std::max(0, window - 1);
+     lm_ggml_tensor * t = lm_ggml_cont(ctx_eval, lm_ggml_transpose(ctx_eval, attn_scores));
+-    t = lm_ggml_diag_mask_inf_inplace(ctx_eval, t, n_past);
++    t = codec_op_masque_causal(ctx_eval, t, n_past);
+     return lm_ggml_cont(ctx_eval, lm_ggml_transpose(ctx_eval, t));
+ }
+ 

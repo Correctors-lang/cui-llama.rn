@@ -109,7 +109,9 @@ llama_model_barbet::graph::graph(const llama_model & model, const llm_graph_para
         cb(cur, "attn_norm", il);
 
         if (hparams.is_recr(il)) {
-            cur = build_mamba2_layer(inp->get_recr(), cur, model, ubatch, il);
+            // L'amont a retiré le paramètre `model` de `build_mamba2_layer` : la classe
+            // de base le porte déjà (v1.0.0 de llama.cpp).
+            cur = build_mamba2_layer(inp->get_recr(), cur, ubatch, il);
         } else {
             cur = build_attention_layer(cur, inp_pos, inp->get_attn(), model, n_embd_head, il);
         }

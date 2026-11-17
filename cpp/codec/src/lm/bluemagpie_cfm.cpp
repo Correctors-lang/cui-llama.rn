@@ -284,7 +284,7 @@ lm_ggml_tensor * bm_ralm_prefill_layer(lm_ggml_context * ctx, lm_ggml_tensor * x
     lm_ggml_tensor * k_p = lm_ggml_cont(ctx, lm_ggml_permute(ctx, kk, 0, 2, 1, 3));   // (d, T, n_kv)
     lm_ggml_tensor * scores = lm_ggml_mul_mat(ctx, k_p, q_p);                       // (T_k, T_q, n_heads)
     scores = lm_ggml_scale(ctx, scores, 1.0f / std::sqrt((float) head_dim));
-    scores = lm_ggml_diag_mask_inf(ctx, scores, 0);
+    scores = codec_op_masque_causal(ctx, scores, 0);
     scores = lm_ggml_soft_max(ctx, scores);
     lm_ggml_tensor * v_p = lm_ggml_cont(ctx, lm_ggml_permute(ctx, vv, 1, 2, 0, 3));   // (T, d, n_kv)
     lm_ggml_tensor * attn = lm_ggml_cont(ctx, lm_ggml_permute(ctx, lm_ggml_mul_mat(ctx, v_p, scores), 0, 2, 1, 3));

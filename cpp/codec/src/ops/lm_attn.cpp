@@ -34,7 +34,7 @@ lm_ggml_tensor * codec_op_lm_attn_ctx_dth(
 
     attn_scores = lm_ggml_scale_inplace(ctx, attn_scores, scale);
     if (causal) {
-        attn_scores = lm_ggml_diag_mask_inf_inplace(ctx, attn_scores, 0);
+        attn_scores = codec_op_masque_causal(ctx, attn_scores, 0);
     }
     if (params != nullptr && params->n_valid > 0 && params->n_valid < (int32_t) q_dth->ne[1]) {
         // Padding mask: set scores for keys at positions >= n_valid to -inf.
@@ -312,7 +312,10 @@ lm_ggml_tensor * codec_op_lm_per_pos_linear(
         // codec_graph_cast_f32 is a no-op for weights already F32.
         lm_ggml_tensor * w_lhs = codec_graph_cast_f32(ctx, w);
         lm_ggml_tensor * y     = lm_ggml_mul_mat(ctx, w_lhs, x_2d);
-        lm_ggml_mul_mat_set_prec(y, LM_GGML_PREC_F32);
+        // `lm_ggml_mul_mat_set_prec` a été élaguée le 2026-11-12 ; elle ne
+        // faisait que poser la précision de l'accumulateur, ce que
+        // `lm_ggml_prec_set_acc` fait à l'identique pour MUL_MAT.
+        lm_ggml_prec_set_acc(y, LM_GGML_PREC_F32);
         return y;
     }
     // 3D per-pos branch: still cast to F32 because the broadcast
@@ -393,7 +396,7 @@ lm_ggml_tensor * codec_op_lm_llama_depth_block(
 
     lm_ggml_tensor * scores = lm_ggml_mul_mat(ctx, k_p, q_p);
     scores = lm_ggml_scale(ctx, scores, 1.0f / std::sqrt((float) head_dim));
-    scores = lm_ggml_diag_mask_inf(ctx, scores, /*n_past=*/0);
+    scores = codec_op_masque_causal(ctx, scores, /*n_past=*/0);
     scores = lm_ggml_soft_max(ctx, scores);
 
     lm_ggml_tensor * v_p = lm_ggml_cont(ctx, lm_ggml_permute(ctx, v, 1, 2, 0, 3));

@@ -776,3 +776,49 @@ lm_ggml_tensor * codec_op_espnet_rel_pos_emb(
     lm_ggml_tensor * permuted = lm_ggml_cont(ctx, lm_ggml_permute(ctx, stacked, 1, 0, 2, 3));
     return lm_ggml_reshape_2d(ctx, permuted, d_model, pe_len);
 }
+
+
+lm_ggml_tensor * codec_op_masque_causal(
+    lm_ggml_context * ctx,
+    lm_ggml_tensor  * scores,
+    int               n_past) {
+
+    // Masquer scores[i0][i1] quand  i0 > i1 + n_past.
+    //
+    // Les `n_past` premières colonnes ne masquent rien ; le reste est un
+    // triangle strictement supérieur de −inf. `lm_ggml_tri` écrit des zéros
+    // hors de la zone qu'elle retient : un remplissage à −inf suivi de
+    // `UPPER` donne donc exactement le masque, et l'addition le reporte sur
+    // les scores en se diffusant sur les dimensions de tête.
+    //
+    // Ce chemin n'est emprunté que par la synthèse vocale, que ce clavier
+    // n'utilise pas. Le portage est écrit pour que la bibliothèque compile et
+    // reste juste ; il n'a pas été éprouvé sur un modèle TTS.
+    const int64_t largeur = scores->ne[0];
+    const int64_t hauteur = scores->ne[1];
+    const int64_t gauche  = n_past > 0 ? std::min<int64_t>(n_past, largeur) : 0;
+
+    if (largeur - gauche <= 0) {
+        return scores;
+    }
+
+    lm_ggml_tensor * droite = lm_ggml_tri(
+        ctx,
+        lm_ggml_fill(ctx,
+            lm_ggml_new_tensor_2d(ctx, LM_GGML_TYPE_F32, largeur - gauche, hauteur),
+            -INFINITY),
+        LM_GGML_TRI_TYPE_UPPER);
+
+    lm_ggml_tensor * masque = droite;
+    if (gauche > 0) {
+        masque = lm_ggml_concat(
+            ctx,
+            lm_ggml_fill(ctx,
+                lm_ggml_new_tensor_2d(ctx, LM_GGML_TYPE_F32, gauche, hauteur),
+                0.0f),
+            droite,
+            /*dim=*/0);
+    }
+
+    return lm_ggml_add(ctx, scores, masque);
+}

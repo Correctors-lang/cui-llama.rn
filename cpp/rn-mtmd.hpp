@@ -4,7 +4,9 @@
 #include "rn-common.hpp"
 #include "tools/mtmd/mtmd.h"
 #include "tools/mtmd/mtmd-helper.h"
-#include "tools/mtmd/clip.h"
+// `tools/mtmd/clip.h` a disparu dans la v1.0.0 de llama.cpp : l'amont a
+// éclaté `clip.*` en `mtmd-graph`, `mtmd-model` et `mtmd-subcontext`.
+// Aucun symbole `clip_` n'était appelé ici — l'inclusion était morte.
 #include <algorithm>
 #include <string>
 #include <vector>
