@@ -365,23 +365,17 @@ rm -rf ./cpp/tools/mtmd
 mkdir -p ./cpp/tools/mtmd
 cp -r ./$LLAMA_DIR/tools/mtmd/models ./cpp/tools/mtmd/models
 cp -r ./$LLAMA_DIR/tools/mtmd/debug ./cpp/tools/mtmd/debug
-cp ./$LLAMA_DIR/tools/mtmd/mtmd.h ./cpp/tools/mtmd/mtmd.h
-cp ./$LLAMA_DIR/tools/mtmd/mtmd.cpp ./cpp/tools/mtmd/mtmd.cpp
-# mtmd.cpp a été scindé en amont : son en-tête interne manquait à la liste.
-cp ./$LLAMA_DIR/tools/mtmd/mtmd-internal.h ./cpp/tools/mtmd/mtmd-internal.h
-cp ./$LLAMA_DIR/tools/mtmd/clip.h ./cpp/tools/mtmd/clip.h
-cp ./$LLAMA_DIR/tools/mtmd/clip.cpp ./cpp/tools/mtmd/clip.cpp
-cp ./$LLAMA_DIR/tools/mtmd/clip-impl.h ./cpp/tools/mtmd/clip-impl.h
-cp ./$LLAMA_DIR/tools/mtmd/clip-model.h ./cpp/tools/mtmd/clip-model.h
-cp ./$LLAMA_DIR/tools/mtmd/clip-graph.h ./cpp/tools/mtmd/clip-graph.h
-cp ./$LLAMA_DIR/tools/mtmd/mtmd-helper.cpp ./cpp/tools/mtmd/mtmd-helper.cpp
-cp ./$LLAMA_DIR/tools/mtmd/mtmd-helper-gen.cpp ./cpp/tools/mtmd/mtmd-helper-gen.cpp
-cp ./$LLAMA_DIR/tools/mtmd/mtmd-helper-common.h ./cpp/tools/mtmd/mtmd-helper-common.h
-cp ./$LLAMA_DIR/tools/mtmd/mtmd-helper.h ./cpp/tools/mtmd/mtmd-helper.h
-cp ./$LLAMA_DIR/tools/mtmd/mtmd-audio.h ./cpp/tools/mtmd/mtmd-audio.h
-cp ./$LLAMA_DIR/tools/mtmd/mtmd-audio.cpp ./cpp/tools/mtmd/mtmd-audio.cpp
-cp ./$LLAMA_DIR/tools/mtmd/mtmd-image.h ./cpp/tools/mtmd/mtmd-image.h
-cp ./$LLAMA_DIR/tools/mtmd/mtmd-image.cpp ./cpp/tools/mtmd/mtmd-image.cpp
+# Tous les fichiers de tête de `tools/mtmd`, sauf les points d'entrée d'outils
+# en ligne de commande, qui apporteraient un second `main`. Une liste figée a
+# cassé deux montées de suite — `mtmd-internal.h` oublié en octobre, puis
+# l'éclatement de `clip.*` en `mtmd-graph/model/subcontext` dans la v1.0.0 :
+# la règle est donc « tout, sauf ceux-ci ».
+for fichier in ./$LLAMA_DIR/tools/mtmd/*.h ./$LLAMA_DIR/tools/mtmd/*.cpp; do
+  case "$(basename "$fichier")" in
+    mtmd-cli.cpp|deprecation-warning.cpp) continue ;;
+  esac
+  cp "$fichier" ./cpp/tools/mtmd/
+done
 
 rm -rf ./cpp/common/jinja
 cp -r ./$LLAMA_DIR/common/jinja ./cpp/common/jinja

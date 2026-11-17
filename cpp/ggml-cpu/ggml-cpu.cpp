@@ -455,10 +455,11 @@ static bool lm_ggml_backend_cpu_device_supports_op(lm_ggml_backend_dev_t dev, co
                 src0->type == LM_GGML_TYPE_F32 && op->type == LM_GGML_TYPE_F32) {
                 return src1->type == LM_GGML_TYPE_F32 || src1->type == LM_GGML_TYPE_F16;
             }
-            // BF16 in src1 is widened into the F32 work buffer
+            // F16 or BF16 in src1 is widened into the F32 work buffer
             return src1->type == LM_GGML_TYPE_F32 ||
                    src1->type == lm_ggml_get_type_traits_cpu(src0->type)->vec_dot_type ||
-                   (src1->type == LM_GGML_TYPE_BF16 && lm_ggml_get_type_traits_cpu(src0->type)->vec_dot_type == LM_GGML_TYPE_F32);
+                   ((src1->type == LM_GGML_TYPE_F16 || src1->type == LM_GGML_TYPE_BF16) &&
+                    lm_ggml_get_type_traits_cpu(src0->type)->vec_dot_type == LM_GGML_TYPE_F32);
         case LM_GGML_OP_SOFT_MAX_BACK: {
             if (op->src[0]->type != LM_GGML_TYPE_F32 || op->src[1]->type != LM_GGML_TYPE_F32) {
                 return false;

@@ -1,6 +1,6 @@
 #include "models.h"
 
-lm_ggml_cgraph * clip_graph_siglip::build() {
+lm_ggml_cgraph * mtmd_graph_siglip::build() {
     lm_ggml_tensor * inp = build_inp();
 
     lm_ggml_tensor * learned_pos_embd = model.position_embeddings;

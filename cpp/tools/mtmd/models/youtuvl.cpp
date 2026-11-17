@@ -1,6 +1,6 @@
 #include "models.h"
 
-lm_ggml_cgraph * clip_graph_youtuvl::build() {
+lm_ggml_cgraph * mtmd_graph_youtuvl::build() {
     LM_GGML_ASSERT(model.class_embedding == nullptr);
     const int batch_size       = 1;
     const bool use_window_attn = !hparams.wa_layer_indexes.empty();

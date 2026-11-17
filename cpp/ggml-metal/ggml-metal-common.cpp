@@ -38,7 +38,7 @@ bool lm_ggml_metal_op_mul_mat_use_mm(const struct lm_ggml_tensor * op, bool has_
 
     return !lm_ggml_is_transposed(op->src[0]) &&
            !lm_ggml_is_transposed(op->src[1]) &&
-           has_simdgroup_mm && ne00 >= 64 && ne11 > 8;
+           has_simdgroup_mm && ne11 > 8 && ne00 >= 32;
 }
 
 bool lm_ggml_metal_op_mul_mat_id_use_mm(const struct lm_ggml_tensor * op, bool has_simdgroup_mm) {

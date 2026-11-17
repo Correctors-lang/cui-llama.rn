@@ -1,6 +1,9 @@
 #include "models.h"
 
-lm_ggml_cgraph * clip_graph_paddleocr::build() {
+lm_ggml_cgraph * mtmd_graph_paddleocr::build() {
+    LM_GGML_ASSERT(img.nx() % (patch_size * model.hparams.n_merge) == 0);
+    LM_GGML_ASSERT(img.ny() % (patch_size * model.hparams.n_merge) == 0);
+
     const int n_pos            = n_patches;
     const int num_position_ids = n_pos * 4; // m-rope requires 4 dim per position
 
@@ -10,7 +13,7 @@ lm_ggml_cgraph * clip_graph_paddleocr::build() {
     lm_ggml_set_name(positions, "positions");
     lm_ggml_set_input(positions);
 
-    auto add_pos = [&](lm_ggml_tensor * cur, const clip_layer &) {
+    auto add_pos = [&](lm_ggml_tensor * cur, const mtmd_layer &) {
         return lm_ggml_rope_multi(
                     ctx0, cur, positions, nullptr,
                     d_head/2, mrope_sections, LM_GGML_ROPE_TYPE_VISION,

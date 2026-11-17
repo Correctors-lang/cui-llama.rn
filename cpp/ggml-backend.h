@@ -70,7 +70,8 @@ extern "C" {
     LM_GGML_API void                           lm_ggml_backend_buffer_reset         (lm_ggml_backend_buffer_t buffer);
 
     // tensor copy between different backends
-    LM_GGML_API void lm_ggml_backend_tensor_copy(const struct lm_ggml_tensor * src, struct lm_ggml_tensor * dst);
+    LM_GGML_API void lm_ggml_backend_tensor_copy  (const struct lm_ggml_tensor * src, struct lm_ggml_tensor * dst);
+    LM_GGML_API void lm_ggml_backend_tensor_copy_n(const struct lm_ggml_tensor * const * srcs, struct lm_ggml_tensor * const * dsts, size_t n_tensors);
 
     //
     // Backend (stream)
@@ -95,6 +96,8 @@ extern "C" {
     LM_GGML_API void lm_ggml_backend_tensor_get   (const struct lm_ggml_tensor * tensor,       void * data, size_t offset, size_t size);
     LM_GGML_API void lm_ggml_backend_tensor_set_2d(      struct lm_ggml_tensor * tensor, const void * data, size_t offset, size_t size, size_t n_copies, size_t stride_tensor, size_t stride_data);
     LM_GGML_API void lm_ggml_backend_tensor_get_2d(const struct lm_ggml_tensor * tensor,       void * data, size_t offset, size_t size, size_t n_copies, size_t stride_tensor, size_t stride_data);
+    LM_GGML_API void lm_ggml_backend_tensor_set_n (      struct lm_ggml_tensor * const * tensors, const void * data, const size_t * offsets, const size_t * sizes, const size_t * data_offsets, size_t n_tensors);
+    LM_GGML_API void lm_ggml_backend_tensor_get_n (const struct lm_ggml_tensor * const * tensors,       void * data, const size_t * offsets, const size_t * sizes, const size_t * data_offsets, size_t n_tensors);
     LM_GGML_API void lm_ggml_backend_tensor_memset(      struct lm_ggml_tensor * tensor,     uint8_t value, size_t offset, size_t size);
 
     LM_GGML_API void lm_ggml_backend_synchronize(lm_ggml_backend_t backend);
@@ -208,6 +211,18 @@ extern "C" {
 
     // Context management and operations for faster communication between backends, used for tensor parallelism (meta backend)
     typedef void * (*lm_ggml_backend_comm_init_t)(lm_ggml_backend_t * backends, size_t n_backends);
+
+    // Builds the communicator for the case where each rank is a separate process, so a process
+    // owns one backend of the communicator rather than all of them.
+    //
+    // The caller provides bootstrap_callback, which moves bytes between the ranks before the
+    // communicator exists. Each rank passes size bytes in send_buf, and recv_buf receives
+    // world_size * size bytes in rank order. The backend decides what to exchange and how many
+    // times to call it, and every rank must make the same calls in the same order.
+    // comm_init_rank blocks until all world_size ranks have joined.
+    typedef bool   (*lm_ggml_backend_comm_bootstrap_callback)(void * user_data, const void * send_buf, void * recv_buf, size_t size);
+    typedef void * (*lm_ggml_backend_comm_init_rank_t)(lm_ggml_backend_t backend, int rank, int world_size, lm_ggml_backend_comm_bootstrap_callback bootstrap_callback, void * bootstrap_callback_data);
+
     typedef void   (*lm_ggml_backend_comm_free_t)(void * comm_ctx);
     typedef bool   (*lm_ggml_backend_comm_allreduce_tensor_t)(void * comm_ctx, struct lm_ggml_tensor ** tensors);
 

@@ -1,7 +1,7 @@
 #include "models.h"
 #include <cmath>
 
-lm_ggml_cgraph * clip_graph_gemma4ua::build() {
+lm_ggml_cgraph * mtmd_graph_gemma4ua::build() {
     lm_ggml_tensor * inp = build_inp_raw(1);
 
     auto cur = lm_ggml_cont(ctx0, lm_ggml_permute(ctx0, inp, 1, 0, 2, 3));

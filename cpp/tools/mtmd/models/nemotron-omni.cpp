@@ -1,6 +1,6 @@
 #include "models.h"
 
-lm_ggml_tensor * clip_graph_nemotron_omni::build_inp_with_temporal_merge() {
+lm_ggml_tensor * mtmd_graph_nemotron_omni::build_inp_with_temporal_merge() {
     if (n_batch == 1 && !img_batch->is_video) {
         return build_inp();
     }
@@ -22,7 +22,7 @@ lm_ggml_tensor * clip_graph_nemotron_omni::build_inp_with_temporal_merge() {
     return lm_ggml_cont(ctx0, lm_ggml_transpose(ctx0, inp));
 }
 
-lm_ggml_cgraph * clip_graph_nemotron_omni::build() {
+lm_ggml_cgraph * mtmd_graph_nemotron_omni::build() {
     LM_GGML_ASSERT(model.class_embedding != nullptr);
     LM_GGML_ASSERT(model.position_embeddings != nullptr);
 

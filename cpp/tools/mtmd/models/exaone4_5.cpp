@@ -1,7 +1,7 @@
 // similar to qwen2vl, except for GQA attention
 #include "models.h"
 
-lm_ggml_cgraph * clip_graph_exaone4_5::build() {
+lm_ggml_cgraph * mtmd_graph_exaone4_5::build() {
     LM_GGML_ASSERT(model.patch_bias == nullptr);
     LM_GGML_ASSERT(model.class_embedding == nullptr);
 

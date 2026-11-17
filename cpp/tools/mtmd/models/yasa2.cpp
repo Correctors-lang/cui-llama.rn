@@ -25,7 +25,7 @@ static lm_ggml_tensor * mul_channel_weight(
     return lm_ggml_mul(ctx0, x_whcb, w4);
 }
 
-lm_ggml_tensor * clip_graph_yasa2::layer_norm_channels(lm_ggml_tensor * inp, lm_ggml_tensor * w, lm_ggml_tensor * b, float eps) {
+lm_ggml_tensor * mtmd_graph_yasa2::layer_norm_channels(lm_ggml_tensor * inp, lm_ggml_tensor * w, lm_ggml_tensor * b, float eps) {
     // Match HF ConvNextLayerNorm(channels_first):
     // u = mean_c(x), s = mean_c((x-u)^2), x = (x-u)/sqrt(s+eps)
     // cast back to input dtype before affine.
@@ -48,7 +48,7 @@ lm_ggml_tensor * clip_graph_yasa2::layer_norm_channels(lm_ggml_tensor * inp, lm_
     return xhat;
 }
 
-lm_ggml_tensor * clip_graph_yasa2::convnext_grn(lm_ggml_tensor * inp, lm_ggml_tensor * w, lm_ggml_tensor * b) {
+lm_ggml_tensor * mtmd_graph_yasa2::convnext_grn(lm_ggml_tensor * inp, lm_ggml_tensor * w, lm_ggml_tensor * b) {
     // Exact ConvNeXtV2 GRN:
     // Gx = ||x||_2 over spatial dims (W,H), Nx = Gx / (mean_c(Gx) + eps)
     // y  = w * (x * Nx) + b + x
@@ -78,7 +78,7 @@ lm_ggml_tensor * clip_graph_yasa2::convnext_grn(lm_ggml_tensor * inp, lm_ggml_te
     return lm_ggml_add(ctx0, inp, xnx);
 }
 
-lm_ggml_cgraph * clip_graph_yasa2::build() {
+lm_ggml_cgraph * mtmd_graph_yasa2::build() {
     lm_ggml_tensor * cur = build_inp_raw();
 
     // Patch embedding Conv2d(kernel=4, stride=4)

@@ -1,6 +1,6 @@
 #include "models.h"
 
-lm_ggml_cgraph * clip_graph_minicpmv::build() {
+lm_ggml_cgraph * mtmd_graph_minicpmv::build() {
     LM_GGML_ASSERT(model.class_embedding == nullptr);
     const int n_pos       = n_patches;
     const int n_embd_proj = n_mmproj_embd;
@@ -113,7 +113,7 @@ lm_ggml_cgraph * clip_graph_minicpmv::build() {
     return gf;
 }
 
-lm_ggml_cgraph * clip_graph_minicpmv4_6::build() {
+lm_ggml_cgraph * mtmd_graph_minicpmv4_6::build() {
     const bool is_4x = hparams.n_merge == 2;
     const int n_pos  = n_patches;
     const int half_h = n_patches_y / 2;

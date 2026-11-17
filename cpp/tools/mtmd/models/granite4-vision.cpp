@@ -1,6 +1,6 @@
 #include "models.h"
-#include "../clip-impl.h"
-#include "../clip-model.h"
+#include "../mtmd-impl.h"
+#include "../mtmd-model.h"
 
 #include <algorithm>
 #include <cmath>
@@ -9,7 +9,7 @@
 #include <vector>
 
 /*
- * Granite Vision 4.1 clip graph
+ * Granite Vision 4.1 vision graph
  *
  *   Stage 1a: SigLIP vision tower (N layers, post-norm)
  *   Stage 1b: WindowQFormer blocks (deepstack + spatial)
@@ -22,7 +22,7 @@
 // ---------------------------------------------------------------------------
 
 // split the stacked tiles into the batch axis, then run the usual patch embedding
-lm_ggml_tensor * clip_graph_granite4_vision::build_tile_inp() {
+lm_ggml_tensor * mtmd_graph_granite4_vision::build_tile_inp() {
     lm_ggml_tensor * inp_raw = build_inp_raw();
 
     if (n_tiles > 1) {
@@ -41,7 +41,7 @@ lm_ggml_tensor * clip_graph_granite4_vision::build_tile_inp() {
     return inp;
 }
 
-lm_ggml_tensor * clip_graph_granite4_vision::gather(
+lm_ggml_tensor * mtmd_graph_granite4_vision::gather(
         lm_ggml_tensor * src,
         const std::string & name,
         int idx_len) {
@@ -52,7 +52,7 @@ lm_ggml_tensor * clip_graph_granite4_vision::gather(
     return lm_ggml_get_rows(ctx0, src, idx);
 }
 
-lm_ggml_tensor * clip_graph_granite4_vision::interp_down(
+lm_ggml_tensor * mtmd_graph_granite4_vision::interp_down(
         lm_ggml_tensor * src,
         int side,
         int new_side) {
@@ -72,7 +72,7 @@ lm_ggml_tensor * clip_graph_granite4_vision::interp_down(
 // build_block - WindowQFormer block implementation
 // ---------------------------------------------------------------------------
 
-lm_ggml_tensor * clip_graph_granite4_vision::build_block(
+lm_ggml_tensor * mtmd_graph_granite4_vision::build_block(
         const qf_block & blk,
         lm_ggml_tensor * h,
         int bid,
@@ -244,7 +244,7 @@ lm_ggml_tensor * clip_graph_granite4_vision::build_block(
 
 // Build the K-tiled, base-scaled newline row tensor.
 // Shape: (n_mmproj_embd, 1)
-lm_ggml_tensor * clip_graph_granite4_vision::build_newline_row(lm_ggml_context * ctx0) {
+lm_ggml_tensor * mtmd_graph_granite4_vision::build_newline_row(lm_ggml_context * ctx0) {
     const int K = (int) model.qf_proj_blocks.size();
     LM_GGML_ASSERT(K > 0);
     LM_GGML_ASSERT(n_mmproj_embd % K == 0);
@@ -272,7 +272,7 @@ lm_ggml_tensor * clip_graph_granite4_vision::build_newline_row(lm_ggml_context *
 // Assemble [overview, tile(0,0), tile(0,1), ...] into one token sequence:
 // the overview tokens first, then the tile grid read in raster order with one newline per row.
 // ref: https://github.com/huggingface/transformers/blob/v5.0.0/src/transformers/models/llava_next/modeling_llava_next.py#L266
-lm_ggml_tensor * clip_graph_granite4_vision::build_anyres_assembly(lm_ggml_tensor * cur, int out_side) {
+lm_ggml_tensor * mtmd_graph_granite4_vision::build_anyres_assembly(lm_ggml_tensor * cur, int out_side) {
     const int n_dim  = cur->ne[0];
     const int grid_x = anyres.grid_x;
     const int grid_y = anyres.grid_y;
@@ -293,7 +293,7 @@ lm_ggml_tensor * clip_graph_granite4_vision::build_anyres_assembly(lm_ggml_tenso
 
     // drop the tokens that only cover the padding added when resizing to the grid
     int off_x, off_y, w, h;
-    clip_anyres_unpad(cur_w, cur_h, anyres.orig_nx, anyres.orig_ny, off_x, off_y, w, h);
+    mtmd_anyres_unpad(cur_w, cur_h, anyres.orig_nx, anyres.orig_ny, off_x, off_y, w, h);
     if (w != cur_w || h != cur_h) {
         tiles = lm_ggml_cont(ctx0, lm_ggml_view_3d(ctx0, tiles, n_dim, w, h,
                                              tiles->nb[1], tiles->nb[2],
@@ -307,7 +307,7 @@ lm_ggml_tensor * clip_graph_granite4_vision::build_anyres_assembly(lm_ggml_tenso
     return lm_ggml_concat(ctx0, base, tiles, 1);
 }
 
-lm_ggml_cgraph * clip_graph_granite4_vision::build() {
+lm_ggml_cgraph * mtmd_graph_granite4_vision::build() {
     LM_GGML_ASSERT(model.patch_embeddings_0 != nullptr);
     LM_GGML_ASSERT(model.position_embeddings != nullptr);
     LM_GGML_ASSERT(model.class_embedding == nullptr);

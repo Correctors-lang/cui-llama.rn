@@ -3,7 +3,7 @@
 #include <string>
 
 // on-device sampling: top-k, top-p, then a random draw
-lm_ggml_tensor * clip_graph_qwen3tts_gen::code_gen::do_sampling(lm_ggml_tensor * logits, lm_ggml_tensor * inp_rand) const {
+lm_ggml_tensor * mtmd_graph_qwen3tts_gen::code_gen::do_sampling(lm_ggml_tensor * logits, lm_ggml_tensor * inp_rand) const {
     logits = lm_ggml_reshape_1d(ctx0, logits, lm_ggml_nelements(logits));
     const int64_t n_vocab = logits->ne[0];
 
@@ -68,7 +68,7 @@ lm_ggml_tensor * clip_graph_qwen3tts_gen::code_gen::do_sampling(lm_ggml_tensor *
 }
 
 // returns a new cache with row row_idx set to value
-lm_ggml_tensor * clip_graph_qwen3tts_gen::code_gen::cache_set(lm_ggml_tensor * cache, int row_idx, lm_ggml_tensor * value) const {
+lm_ggml_tensor * mtmd_graph_qwen3tts_gen::code_gen::cache_set(lm_ggml_tensor * cache, int row_idx, lm_ggml_tensor * value) const {
     const int64_t n_embd  = cache->ne[0];
     const int64_t n_cache = cache->ne[1];
     LM_GGML_ASSERT(row_idx >= 0 && row_idx < n_cache);
@@ -95,7 +95,7 @@ lm_ggml_tensor * clip_graph_qwen3tts_gen::code_gen::cache_set(lm_ggml_tensor * c
 }
 
 // builds a const i32 with no host upload: view a tensor, zero it via scale, add value, cast to i32
-lm_ggml_tensor * clip_graph_qwen3tts_gen::code_gen::const_i32(lm_ggml_tensor * anchor, float value) const {
+lm_ggml_tensor * mtmd_graph_qwen3tts_gen::code_gen::const_i32(lm_ggml_tensor * anchor, float value) const {
     lm_ggml_tensor * v = lm_ggml_view_1d(ctx0, anchor, 1, 0);
     if (v->type != LM_GGML_TYPE_F32) {
         v = lm_ggml_cast(ctx0, v, LM_GGML_TYPE_F32);
@@ -104,20 +104,20 @@ lm_ggml_tensor * clip_graph_qwen3tts_gen::code_gen::const_i32(lm_ggml_tensor * a
 }
 
 // causal keep-mask row for a query at position pos, window size n_kv_pad
-lm_ggml_tensor * clip_graph_qwen3tts_gen::code_gen::causal_mask_row(int64_t n_kv_pad, int pos) const {
+lm_ggml_tensor * mtmd_graph_qwen3tts_gen::code_gen::causal_mask_row(int64_t n_kv_pad, int pos) const {
     lm_ggml_tensor * ones = lm_ggml_fill(ctx0, lm_ggml_new_tensor_2d(ctx0, LM_GGML_TYPE_F32, n_kv_pad, n_kv_pad), 1.0f);
     lm_ggml_tensor * keep = lm_ggml_tri(ctx0, ones, LM_GGML_TRI_TYPE_LOWER_DIAG);
     lm_ggml_tensor * row  = lm_ggml_view_1d(ctx0, keep, n_kv_pad, (size_t) pos * keep->nb[1]);
     lm_ggml_tensor * mask = lm_ggml_log(ctx0, row); // 0 = keep, -inf = masked
     mask = lm_ggml_reshape_4d(ctx0, mask, n_kv_pad, 1, 1, 1);
-    if (flash_attn_type == CLIP_FLASH_ATTN_TYPE_ENABLED) {
+    if (flash_attn_type == MTMD_FLASH_ATTN_TYPE_ENABLED) {
         mask = lm_ggml_cast(ctx0, mask, LM_GGML_TYPE_F16);
     }
     return mask;
 }
 
 // talker hidden size -> predictor hidden size (small_to_mtp_projection)
-lm_ggml_tensor * clip_graph_qwen3tts_gen::code_gen::project_in(lm_ggml_tensor * cur) const {
+lm_ggml_tensor * mtmd_graph_qwen3tts_gen::code_gen::project_in(lm_ggml_tensor * cur) const {
     if (!model.gen_code_proj_in_w) {
         return cur;
     }
@@ -129,9 +129,9 @@ lm_ggml_tensor * clip_graph_qwen3tts_gen::code_gen::project_in(lm_ggml_tensor * 
 }
 
 // one transformer layer at position pos; writes k/v into k_cache_layer/v_cache_layer at row pos
-lm_ggml_tensor * clip_graph_qwen3tts_gen::code_gen::layer_forward(
+lm_ggml_tensor * mtmd_graph_qwen3tts_gen::code_gen::layer_forward(
         lm_ggml_tensor * cur,
-        const clip_layer & layer,
+        const mtmd_layer & layer,
         lm_ggml_tensor * inp_pos,
         lm_ggml_tensor * kq_mask,
         lm_ggml_tensor *& k_cache_layer,
@@ -192,7 +192,7 @@ lm_ggml_tensor * clip_graph_qwen3tts_gen::code_gen::layer_forward(
 
 // position 0: hidden bridge, seeds the k/v cache, no sampling
 // position 1: embed(code0), sample with lm_head[0], write out_code_cache[1]
-void clip_graph_qwen3tts_gen::code_gen::prefill(
+void mtmd_graph_qwen3tts_gen::code_gen::prefill(
         std::vector<lm_ggml_tensor *> & k_cache,
         std::vector<lm_ggml_tensor *> & v_cache,
         lm_ggml_tensor *& out_code_cache,
@@ -237,7 +237,7 @@ void clip_graph_qwen3tts_gen::code_gen::prefill(
 // - write new kv at cache row g+1, sample with lm_head[g]
 // - write result to out_code_cache[g+1]
 // step_idx must be in [1, n_acoustic - 1]
-lm_ggml_tensor * clip_graph_qwen3tts_gen::code_gen::step(
+lm_ggml_tensor * mtmd_graph_qwen3tts_gen::code_gen::step(
         std::vector<lm_ggml_tensor *> & k_cache,
         std::vector<lm_ggml_tensor *> & v_cache,
         lm_ggml_tensor * out_code_cache,
@@ -290,7 +290,7 @@ lm_ggml_tensor * clip_graph_qwen3tts_gen::code_gen::step(
 
 // causal conv1d, stride 1: prepend persisted left-context instead of zero-padding, then a plain conv
 // x: [T, IC] (T-first). w: [K, IC, OC]. state_name empty means K == 1 (no left-context). returns [T, OC]
-lm_ggml_tensor * clip_graph_qwen3tts_gen::code2wav::causal_conv1d(lm_ggml_tensor * x, lm_ggml_tensor * w, lm_ggml_tensor * b, int dilation, const std::string & state_name) const {
+lm_ggml_tensor * mtmd_graph_qwen3tts_gen::code2wav::causal_conv1d(lm_ggml_tensor * x, lm_ggml_tensor * w, lm_ggml_tensor * b, int dilation, const std::string & state_name) const {
     const int K   = (int) w->ne[0];
     const int pad = (K - 1) * dilation;
 
@@ -314,7 +314,7 @@ lm_ggml_tensor * clip_graph_qwen3tts_gen::code2wav::causal_conv1d(lm_ggml_tensor
 
 // causal depthwise conv1d, stride 1, dilation 1, kernel from w's shape.
 // x: [T, C]. w: [K, 1, C]. returns [T, C]. see causal_conv1d for the state contract.
-lm_ggml_tensor * clip_graph_qwen3tts_gen::code2wav::causal_conv1d_dw(lm_ggml_tensor * x, lm_ggml_tensor * w, lm_ggml_tensor * b, const std::string & state_name) const {
+lm_ggml_tensor * mtmd_graph_qwen3tts_gen::code2wav::causal_conv1d_dw(lm_ggml_tensor * x, lm_ggml_tensor * w, lm_ggml_tensor * b, const std::string & state_name) const {
     const int K   = (int) w->ne[0];
     const int pad = K - 1;
 
@@ -338,7 +338,7 @@ lm_ggml_tensor * clip_graph_qwen3tts_gen::code2wav::causal_conv1d_dw(lm_ggml_ten
 
 // causal ConvTranspose1d, the (kernel - stride) overlap tail is kept as state for the next call
 // x: [T, IC], w: [K, OC, IC]. state_name empty means K == stride (no overlap). returns [T * stride, OC]
-lm_ggml_tensor * clip_graph_qwen3tts_gen::code2wav::causal_conv_transpose1d(lm_ggml_tensor * x, lm_ggml_tensor * w, lm_ggml_tensor * b, int stride, const std::string & state_name) const {
+lm_ggml_tensor * mtmd_graph_qwen3tts_gen::code2wav::causal_conv_transpose1d(lm_ggml_tensor * x, lm_ggml_tensor * w, lm_ggml_tensor * b, int stride, const std::string & state_name) const {
     const int     K        = (int) w->ne[0];
     const int     OC       = (int) w->ne[1];
     const int     trim     = K - stride;
@@ -372,7 +372,7 @@ lm_ggml_tensor * clip_graph_qwen3tts_gen::code2wav::causal_conv_transpose1d(lm_g
 
 // SnakeBeta activation: y = x + sin(alpha*x)^2 * inv_beta (alpha/inv_beta folded via exp/reciprocal at conversion time)
 // x: [T, C]. alpha/beta: [C], broadcasts over T
-lm_ggml_tensor * clip_graph_qwen3tts_gen::code2wav::snake(lm_ggml_tensor * x, lm_ggml_tensor * alpha, lm_ggml_tensor * beta) const {
+lm_ggml_tensor * mtmd_graph_qwen3tts_gen::code2wav::snake(lm_ggml_tensor * x, lm_ggml_tensor * alpha, lm_ggml_tensor * beta) const {
     lm_ggml_tensor * a = lm_ggml_reshape_2d(ctx0, alpha, 1, alpha->ne[0]);
     lm_ggml_tensor * b = lm_ggml_reshape_2d(ctx0, beta,  1, beta->ne[0]);
 
@@ -388,7 +388,7 @@ lm_ggml_tensor * clip_graph_qwen3tts_gen::code2wav::snake(lm_ggml_tensor * x, lm
 
 // RVQ codebook decode: T frames of 16 codes -> 512-dim hidden (C-first, [512, T])
 // codebook 0 (semantic) and 1..15 (acoustic) sum within their group, project separately, then add
-lm_ggml_tensor * clip_graph_qwen3tts_gen::code2wav::quant_decode(lm_ggml_tensor * inp_codes) const {
+lm_ggml_tensor * mtmd_graph_qwen3tts_gen::code2wav::quant_decode(lm_ggml_tensor * inp_codes) const {
     const auto & c2w = model.c2w;
     const int64_t T = inp_codes->ne[0];
 
@@ -418,7 +418,7 @@ lm_ggml_tensor * clip_graph_qwen3tts_gen::code2wav::quant_decode(lm_ggml_tensor 
 // one pre_transformer layer over a batch of N = sliding_window new frames
 // attention runs over [(W-1)-frame prefix from the last batch] + [N new frames]
 // RoPE positions come from a persisted counter, so phases line up across batches
-lm_ggml_tensor * clip_graph_qwen3tts_gen::code2wav::tfm_layer_forward(lm_ggml_tensor * cur, const clip_layer & layer, int il) const {
+lm_ggml_tensor * mtmd_graph_qwen3tts_gen::code2wav::tfm_layer_forward(lm_ggml_tensor * cur, const mtmd_layer & layer, int il) const {
     const int     n_head    = hparams.wav_tfm_n_head;
     const int     n_head_kv = hparams.wav_tfm_n_head_kv;
     const int64_t d_head    = layer.q_w->ne[1] / n_head;
@@ -485,7 +485,7 @@ lm_ggml_tensor * clip_graph_qwen3tts_gen::code2wav::tfm_layer_forward(lm_ggml_te
     keep = lm_ggml_mul(ctx0, keep, warm);
 
     lm_ggml_tensor * mask = lm_ggml_reshape_4d(ctx0, lm_ggml_log(ctx0, keep), total_kv, N, 1, 1); // 0 = keep, -inf = masked
-    if (flash_attn_type == CLIP_FLASH_ATTN_TYPE_ENABLED) {
+    if (flash_attn_type == MTMD_FLASH_ATTN_TYPE_ENABLED) {
         mask = lm_ggml_cast(ctx0, mask, LM_GGML_TYPE_F16);
     }
 
@@ -515,7 +515,7 @@ lm_ggml_tensor * clip_graph_qwen3tts_gen::code2wav::tfm_layer_forward(lm_ggml_te
 
 // dwconv -> LayerNorm -> pwconv1 -> GELU -> pwconv2 -> layer scale -> residual
 // x: [T, C] T-first; LayerNorm/pwconv need C on ne0, so this transposes in and back out
-lm_ggml_tensor * clip_graph_qwen3tts_gen::code2wav::convnext_block(lm_ggml_tensor * x, const clip_code2wav::upsample_block & blk, const std::string & state_prefix) const {
+lm_ggml_tensor * mtmd_graph_qwen3tts_gen::code2wav::convnext_block(lm_ggml_tensor * x, const mtmd_code2wav::upsample_block & blk, const std::string & state_prefix) const {
     lm_ggml_tensor * residual = x;
 
     lm_ggml_tensor * h = causal_conv1d_dw(x, blk.dwconv_w, blk.dwconv_b, state_prefix + "_dwconv"); // [T, C]
@@ -527,7 +527,7 @@ lm_ggml_tensor * clip_graph_qwen3tts_gen::code2wav::convnext_block(lm_ggml_tenso
 
     lm_ggml_tensor * g = lm_ggml_mul_mat(ctx0, blk.pw1_w, hc);
     g = lm_ggml_add(ctx0, g, blk.pw1_b);
-    g = lm_ggml_gelu(ctx0, g);
+    g = gelu_erf ? lm_ggml_gelu_erf(ctx0, g) : lm_ggml_gelu(ctx0, g);
     g = lm_ggml_mul_mat(ctx0, blk.pw2_w, g);
     g = lm_ggml_add(ctx0, g, blk.pw2_b);
     g = lm_ggml_mul(ctx0, g, blk.gamma);
@@ -538,7 +538,7 @@ lm_ggml_tensor * clip_graph_qwen3tts_gen::code2wav::convnext_block(lm_ggml_tenso
 
 // SnakeBeta -> dilated causal conv (k=7) -> SnakeBeta -> pointwise causal conv (k=1) -> residual.
 // x: [T, C]. returns [T, C].
-lm_ggml_tensor * clip_graph_qwen3tts_gen::code2wav::dac_res_unit(lm_ggml_tensor * x, const clip_code2wav::dac_res & res, int dilation, const std::string & state_name) const {
+lm_ggml_tensor * mtmd_graph_qwen3tts_gen::code2wav::dac_res_unit(lm_ggml_tensor * x, const mtmd_code2wav::dac_res & res, int dilation, const std::string & state_name) const {
     lm_ggml_tensor * residual = x;
     lm_ggml_tensor * h = snake(x, res.act1_alpha, res.act1_beta);
     h = causal_conv1d(h, res.conv1_w, res.conv1_b, dilation, state_name);
@@ -548,7 +548,7 @@ lm_ggml_tensor * clip_graph_qwen3tts_gen::code2wav::dac_res_unit(lm_ggml_tensor 
 }
 
 // RVQ codes -> raw PCM for a batch of N = sliding_window frames
-lm_ggml_tensor * clip_graph_qwen3tts_gen::code2wav::decode(lm_ggml_tensor * inp_codes) const {
+lm_ggml_tensor * mtmd_graph_qwen3tts_gen::code2wav::decode(lm_ggml_tensor * inp_codes) const {
     const auto & c2w = model.c2w;
 
     // 1. quantizer decode: N frames of 16 codes -> [512, N] (C-first)
@@ -613,11 +613,11 @@ lm_ggml_tensor * clip_graph_qwen3tts_gen::code2wav::decode(lm_ggml_tensor * inp_
 
 // code2wav's persisted state buffers: RoPE position counter, K/V per pre_transformer layer,
 // left-context/tail per stateful conv. shape lookup only, no graph needed
-std::vector<c2w_state_slot> list_c2w_state_slots(const clip_hparams & hparams, const clip_model & model) {
+std::vector<c2w_state_slot> list_c2w_state_slots(const mtmd_hparams & hparams, const mtmd_model & model) {
     const auto & c2w = model.c2w;
     std::vector<c2w_state_slot> slots;
 
-    if (c2w.pre_conv_w == nullptr) {
+    if (c2w.dac_entry_w == nullptr) {
         return slots; // not a code2wav model, it keeps no state between calls
     }
 
@@ -632,7 +632,9 @@ std::vector<c2w_state_slot> list_c2w_state_slots(const clip_hparams & hparams, c
         slots.push_back({"tfm_v_" + std::to_string(il), kv_ch, prefix});
     }
 
-    slots.push_back({"pre_conv", c2w.pre_conv_w->ne[0] - 1, c2w.pre_conv_w->ne[1]});
+    if (c2w.pre_conv_w) {
+        slots.push_back({"pre_conv", c2w.pre_conv_w->ne[0] - 1, c2w.pre_conv_w->ne[1]});
+    }
 
     for (size_t il = 0; il < c2w.upsample.size(); il++) {
         const auto & up = c2w.upsample[il];
@@ -661,20 +663,20 @@ std::vector<c2w_state_slot> list_c2w_state_slots(const clip_hparams & hparams, c
 
 // both sub-graphs are always built, so the topology stays constant
 // lm_ggml_build_forward_select() then picks the one that actually runs
-lm_ggml_cgraph * clip_graph_qwen3tts_gen::build() {
+lm_ggml_cgraph * mtmd_graph_qwen3tts_gen::build() {
     LM_GGML_ASSERT(n_batch == 1); // this module only ever processes one frame at a time
 
     int idx;
     switch (gen_process) {
-        case CLIP_GEN_PROCESS_GEN_CODE: idx = 0; break;
-        case CLIP_GEN_PROCESS_GEN_WAV:  idx = 1; break;
+        case MTMD_SUBCTX_GEN_PROCESS_GEN_CODE: idx = 0; break;
+        case MTMD_SUBCTX_GEN_PROCESS_GEN_WAV:  idx = 1; break;
         default: LM_GGML_ABORT("unknown gen_process");
     }
 
-    // ---- CLIP_GEN_PROCESS_GEN_CODE: backbone hidden state -> 16 RVQ codes + next-step embd ----
+    // ---- MTMD_SUBCTX_GEN_PROCESS_GEN_CODE: backbone hidden state -> 16 RVQ codes + next-step embd ----
     // not build_inp_raw(), a GEN_WAV call's `img` has no hidden-state data
     lm_ggml_tensor * h_state = lm_ggml_new_tensor_1d(ctx0, LM_GGML_TYPE_F32, n_mmproj_embd);
-    lm_ggml_set_name(h_state, "inp_raw"); // must keep this exact name, clip_encode() sets it by name
+    lm_ggml_set_name(h_state, "inp_raw"); // must keep this exact name, mtmd_subcontext::encode() sets it by name
     lm_ggml_set_input(h_state);
 
     lm_ggml_tensor * code0 = lm_ggml_new_tensor_1d(ctx0, LM_GGML_TYPE_I32, 1);
@@ -738,7 +740,7 @@ lm_ggml_cgraph * clip_graph_qwen3tts_gen::build() {
     out_embd = lm_ggml_reshape_2d(ctx0, out_embd, out_embd->ne[0], 1);
     cb(out_embd, "gen_audio_out", -1);
 
-    // ---- CLIP_GEN_PROCESS_GEN_WAV: 16 RVQ codes -> raw PCM ----
+    // ---- MTMD_SUBCTX_GEN_PROCESS_GEN_WAV: 16 RVQ codes -> raw PCM ----
     const int n_frames = hparams.wav_tfm_swa; // frames per batch, == the attention window
 
     lm_ggml_tensor * inp_codes = lm_ggml_new_tensor_2d(ctx0, LM_GGML_TYPE_I32, n_frames, n_codes);
@@ -762,7 +764,7 @@ lm_ggml_cgraph * clip_graph_qwen3tts_gen::build() {
         lm_ggml_set_output(slot.second);
     }
 
-    // out_embd goes last, clip_encode() reads it back via lm_ggml_graph_node(gf, -1)
+    // out_embd goes last, mtmd_subcontext::encode() reads it back via lm_ggml_graph_node(gf, -1)
     lm_ggml_tensor * outs[2];
     outs[0] = out_codes; outs[1] = out_audio;
     lm_ggml_build_forward_select(gf, outs, 2, idx);

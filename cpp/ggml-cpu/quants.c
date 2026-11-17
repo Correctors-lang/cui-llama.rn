@@ -3,6 +3,7 @@
 
 #include "ggml-cpu-impl.h"
 #include "simd-mappings.h"
+#include "vec.h"
 #include "ggml-quants.h"
 #include "quants.h"
 
@@ -60,6 +61,10 @@ void quantize_row_mxfp4(const float * LM_GGML_RESTRICT x, void * LM_GGML_RESTRIC
 
 void quantize_row_nvfp4(const float * LM_GGML_RESTRICT x, void * LM_GGML_RESTRICT y, int64_t k) {
     quantize_row_nvfp4_ref(x, y, k);
+}
+
+void quantize_row_f8_e4m3(const float * LM_GGML_RESTRICT x, void * LM_GGML_RESTRICT y, int64_t k) {
+    quantize_row_f8_e4m3_ref(x, y, k);
 }
 
 //
@@ -358,6 +363,49 @@ void lm_ggml_vec_dot_nvfp4_q8_0_generic(int n, float * LM_GGML_RESTRICT s, size_
 
             sumf += dy * d * (sumi_lo + sumi_hi);
         }
+    }
+    *s = sumf;
+}
+
+void lm_ggml_vec_dot_f8_e4m3_f32(int n, float * LM_GGML_RESTRICT s, size_t bs, const void * LM_GGML_RESTRICT vx, size_t bx, const void * LM_GGML_RESTRICT vy, size_t by, int nrc) {
+    assert(nrc == 1);
+    UNUSED(nrc);
+    UNUSED(bx);
+    UNUSED(by);
+    UNUSED(bs);
+
+    const lm_ggml_fp8_e4m3_t * LM_GGML_RESTRICT x = vx;
+    const float * LM_GGML_RESTRICT y = vy;
+
+    float sumf = 0.0f;
+    int pos = 0;
+#if defined(LM_GGML_SIMD) && !defined(__ARM_FEATURE_SVE) && !defined(__riscv_v_intrinsic)
+    LM_GGML_F32_VEC sum[LM_GGML_F32_ARR] = { LM_GGML_F32_VEC_ZERO };
+    const int np = n - n % LM_GGML_F32_STEP;
+    for (; pos < np; pos += LM_GGML_F32_STEP) {
+        for (int j = 0; j < LM_GGML_F32_ARR; ++j) {
+            const int offset = pos + j*LM_GGML_F32_EPR;
+            LM_GGML_F32_VEC ax;
+#if defined(__AVX512F__) && defined(__AVX512BW__)
+            const __m128i codes = _mm_loadu_si128((const __m128i *) (x + offset));
+            ax = _mm512_i32gather_ps(_mm512_cvtepu8_epi32(codes), lm_ggml_table_f32_f8_e4m3, sizeof(float));
+#elif defined(__AVX2__) && !defined(__AVX512F__)
+            const __m128i codes = _mm_loadl_epi64((const __m128i *) (x + offset));
+            ax = _mm256_i32gather_ps(lm_ggml_table_f32_f8_e4m3, _mm256_cvtepu8_epi32(codes), sizeof(float));
+#else
+            float values[LM_GGML_F32_EPR];
+            for (int k = 0; k < LM_GGML_F32_EPR; ++k) {
+                values[k] = lm_ggml_table_f32_f8_e4m3[x[offset + k].bits];
+            }
+            ax = LM_GGML_F32_VEC_LOAD(values);
+#endif
+            sum[j] = LM_GGML_F32_VEC_FMA(sum[j], ax, LM_GGML_F32_VEC_LOAD(y + offset));
+        }
+    }
+    LM_GGML_F32_VEC_REDUCE(sumf, sum);
+#endif
+    for (; pos < n; ++pos) {
+        sumf += lm_ggml_table_f32_f8_e4m3[x[pos].bits] * y[pos];
     }
     *s = sumf;
 }

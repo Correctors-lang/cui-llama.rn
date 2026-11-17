@@ -1,178 +1,5 @@
 #pragma once
 
-//
-// GGML Tensor Library
-//
-// This documentation is still a work in progress.
-// If you wish some specific topics to be covered, feel free to drop a comment:
-//
-//   https://github.com/ggml-org/whisper.cpp/issues/40
-//
-// ## Overview
-//
-// This library implements:
-//
-//  - a set of tensor operations
-//  - automatic differentiation
-//  - basic optimization algorithms
-//
-// The aim of this library is to provide a minimalistic approach for various machine learning tasks. This includes,
-// but is not limited to, the following:
-//
-//  - linear regression
-//  - support vector machines
-//  - neural networks
-//
-// The library allows the user to define a certain function using the available tensor operations. This function
-// definition is represented internally via a computation graph. Each tensor operation in the function definition
-// corresponds to a node in the graph. Having the computation graph defined, the user can choose to compute the
-// function's value and/or its gradient with respect to the input variables. Optionally, the function can be optimized
-// using one of the available optimization algorithms.
-//
-// For example, here we define the function: f(x) = a*x^2 + b
-//
-//   {
-//       struct lm_ggml_init_params params = {
-//           .mem_size   = 16*1024*1024,
-//           .mem_buffer = NULL,
-//       };
-//
-//       // memory allocation happens here
-//       struct lm_ggml_context * ctx = lm_ggml_init(params);
-//
-//       struct lm_ggml_tensor * x = lm_ggml_new_tensor_1d(ctx, LM_GGML_TYPE_F32, 1);
-//
-//       lm_ggml_set_param(ctx, x); // x is an input variable
-//
-//       struct lm_ggml_tensor * a  = lm_ggml_new_tensor_1d(ctx, LM_GGML_TYPE_F32, 1);
-//       struct lm_ggml_tensor * b  = lm_ggml_new_tensor_1d(ctx, LM_GGML_TYPE_F32, 1);
-//       struct lm_ggml_tensor * x2 = lm_ggml_mul(ctx, x, x);
-//       struct lm_ggml_tensor * f  = lm_ggml_add(ctx, lm_ggml_mul(ctx, a, x2), b);
-//
-//       ...
-//   }
-//
-// Notice that the function definition above does not involve any actual computation. The computation is performed only
-// when the user explicitly requests it. For example, to compute the function's value at x = 2.0:
-//
-//   {
-//       ...
-//
-//       struct lm_ggml_cgraph * gf = lm_ggml_new_graph(ctx);
-//       lm_ggml_build_forward_expand(gf, f);
-//
-//       // set the input variable and parameter values
-//       lm_ggml_set_f32(x, 2.0f);
-//       lm_ggml_set_f32(a, 3.0f);
-//       lm_ggml_set_f32(b, 4.0f);
-//
-//       lm_ggml_graph_compute_with_ctx(ctx, &gf, n_threads);
-//
-//       printf("f = %f\n", lm_ggml_get_f32_1d(f, 0));
-//
-//       ...
-//   }
-//
-// The actual computation is performed in the lm_ggml_graph_compute() function.
-//
-// The lm_ggml_new_tensor_...() functions create new tensors. They are allocated in the memory buffer provided to the
-// lm_ggml_init() function. You have to be careful not to exceed the memory buffer size. Therefore, you have to know
-// in advance how much memory you need for your computation. Alternatively, you can allocate a large enough memory
-// and after defining the computation graph, call the lm_ggml_used_mem() function to find out how much memory was
-// actually needed.
-//
-// The lm_ggml_set_param() function marks a tensor as an input variable. This is used by the automatic
-// differentiation and optimization algorithms.
-//
-// The described approach allows to define the function graph once and then compute its forward or backward graphs
-// multiple times. All computations will use the same memory buffer allocated in the lm_ggml_init() function. This way
-// the user can avoid the memory allocation overhead at runtime.
-//
-// The library supports multi-dimensional tensors - up to 4 dimensions. The FP16 and FP32 data types are first class
-// citizens, but in theory the library can be extended to support FP8 and integer data types.
-//
-// Each tensor operation produces a new tensor. Initially the library was envisioned to support only the use of unary
-// and binary operations. Most of the available operations fall into one of these two categories. With time, it became
-// clear that the library needs to support more complex operations. The way to support these operations is not clear
-// yet, but a few examples are demonstrated in the following operations:
-//
-//   - lm_ggml_permute()
-//   - lm_ggml_conv_1d_1s()
-//   - lm_ggml_conv_1d_2s()
-//
-// For each tensor operator, the library implements a forward and backward computation function. The forward function
-// computes the output tensor value given the input tensor values. The backward function computes the adjoint of the
-// input tensors given the adjoint of the output tensor. For a detailed explanation of what this means, take a
-// calculus class, or watch the following video:
-//
-//   What is Automatic Differentiation?
-//   https://www.youtube.com/watch?v=wG_nF1awSSY
-//
-//
-// ## Tensor data (struct lm_ggml_tensor)
-//
-// The tensors are stored in memory via the lm_ggml_tensor struct. The structure provides information about the size of
-// the tensor, the data type, and the memory buffer where the tensor data is stored. Additionally, it contains
-// pointers to the "source" tensors - i.e. the tensors that were used to compute the current tensor. For example:
-//
-//   {
-//       struct lm_ggml_tensor * c = lm_ggml_add(ctx, a, b);
-//
-//       assert(c->src[0] == a);
-//       assert(c->src[1] == b);
-//   }
-//
-// The multi-dimensional tensors are stored in row-major order. The lm_ggml_tensor struct contains fields for the
-// number of elements in each dimension ("ne") as well as the number of bytes ("nb", a.k.a. stride). This allows
-// to store tensors that are not contiguous in memory, which is useful for operations such as transposition and
-// permutation. All tensor operations have to take the stride into account and not assume that the tensor is
-// contiguous in memory.
-//
-// The data of the tensor is accessed via the "data" pointer. For example:
-//
-//   {
-//       const int nx = 2;
-//       const int ny = 3;
-//
-//       struct lm_ggml_tensor * a = lm_ggml_new_tensor_2d(ctx, LM_GGML_TYPE_F32, nx, ny);
-//
-//       for (int y = 0; y < ny; y++) {
-//           for (int x = 0; x < nx; x++) {
-//               *(float *) ((char *) a->data + y*a->nb[1] + x*a->nb[0]) = x + y;
-//           }
-//       }
-//
-//       ...
-//   }
-//
-// Alternatively, there are helper functions, such as lm_ggml_get_f32_1d() and lm_ggml_set_f32_1d() that can be used.
-//
-// ## The matrix multiplication operator (lm_ggml_mul_mat)
-//
-// TODO
-//
-//
-// ## Multi-threading
-//
-// TODO
-//
-//
-// ## Overview of ggml.c
-//
-// TODO
-//
-//
-// ## SIMD optimizations
-//
-// TODO
-//
-//
-// ## Debugging ggml
-//
-// TODO
-//
-//
-
 #ifdef LM_GGML_SHARED
 #    if defined(_WIN32) && !defined(__MINGW32__)
 #        ifdef LM_GGML_BUILD
@@ -381,6 +208,8 @@ extern "C" {
     LM_GGML_API void        lm_ggml_fp32_to_bf16_row_ref(const float *, lm_ggml_bf16_t *, int64_t);
     LM_GGML_API void        lm_ggml_fp32_to_bf16_row(const float *, lm_ggml_bf16_t *, int64_t);
 
+    typedef struct { uint8_t bits; } lm_ggml_fp8_e4m3_t;
+
     struct lm_ggml_object;
     struct lm_ggml_context;
     struct lm_ggml_cgraph;
@@ -430,7 +259,8 @@ extern "C" {
         LM_GGML_TYPE_NVFP4   = 40, // NVFP4 (4 blocks, E4M3 scale)
         LM_GGML_TYPE_Q1_0    = 41,
         LM_GGML_TYPE_Q2_0    = 42,
-        LM_GGML_TYPE_COUNT   = 43,
+        LM_GGML_TYPE_F8_E4M3 = 43,
+        LM_GGML_TYPE_COUNT   = 44,
     };
 
     // [TAG_LM_GGML_PREC]
@@ -442,7 +272,6 @@ extern "C" {
     // the precision parameters are stored as lm_ggml_tensor.op_params to the respective ops
     enum lm_ggml_prec {
         LM_GGML_PREC_UNDEFINED = 0,
-        LM_GGML_PREC_DEFAULT   = 0,  // note: deprecated, use LM_GGML_PREC_UNDEFINED
         LM_GGML_PREC_F32       = 10,
         LM_GGML_PREC_BF16      = 15,
         LM_GGML_PREC_F16       = 20,
@@ -486,6 +315,7 @@ extern "C" {
         LM_GGML_FTYPE_MOSTLY_NVFP4   = 26, // except 1d tensors
         LM_GGML_FTYPE_MOSTLY_Q1_0    = 27, // except 1d tensors
         LM_GGML_FTYPE_MOSTLY_Q2_0    = 28, // except 1d tensors
+        LM_GGML_FTYPE_MOSTLY_F8_E4M3 = 29, // except 1d tensors
     };
 
     // available tensor operations:
@@ -495,7 +325,6 @@ extern "C" {
         LM_GGML_OP_DUP,
         LM_GGML_OP_ADD,
         LM_GGML_OP_ADD_ID,
-        LM_GGML_OP_ADD1,
         LM_GGML_OP_ACC,
         LM_GGML_OP_SUB,
         LM_GGML_OP_MUL,
@@ -537,8 +366,6 @@ extern "C" {
         LM_GGML_OP_GET_ROWS_BACK,
         LM_GGML_OP_SET_ROWS,
         LM_GGML_OP_DIAG,
-        LM_GGML_OP_DIAG_MASK_INF,
-        LM_GGML_OP_DIAG_MASK_ZERO,
         LM_GGML_OP_SOFT_MAX,
         LM_GGML_OP_SOFT_MAX_BACK,
         LM_GGML_OP_ROPE,
@@ -761,10 +588,6 @@ extern "C" {
     LM_GGML_API size_t  lm_ggml_type_size(enum lm_ggml_type type);             // size in bytes for all elements in a block
     LM_GGML_API size_t  lm_ggml_row_size (enum lm_ggml_type type, int64_t ne); // size in bytes for all elements in a row
 
-    LM_GGML_DEPRECATED(
-    LM_GGML_API double lm_ggml_type_sizef(enum lm_ggml_type type), // lm_ggml_type_size()/lm_ggml_blck_size() as float
-    "use lm_ggml_row_size() instead");
-
     LM_GGML_API const char * lm_ggml_type_name(enum lm_ggml_type type);
     LM_GGML_API const char * lm_ggml_op_name  (enum lm_ggml_op   op);
     LM_GGML_API const char * lm_ggml_op_symbol(enum lm_ggml_op   op);
@@ -932,18 +755,6 @@ extern "C" {
             struct lm_ggml_tensor  * a,
             struct lm_ggml_tensor  * b,
             struct lm_ggml_tensor  * ids);
-
-    LM_GGML_DEPRECATED(LM_GGML_API struct lm_ggml_tensor * lm_ggml_add1(
-            struct lm_ggml_context * ctx,
-            struct lm_ggml_tensor  * a,
-            struct lm_ggml_tensor  * b),
-        "use lm_ggml_add instead");
-
-    LM_GGML_DEPRECATED(LM_GGML_API struct lm_ggml_tensor * lm_ggml_add1_inplace(
-            struct lm_ggml_context * ctx,
-            struct lm_ggml_tensor  * a,
-            struct lm_ggml_tensor  * b),
-        "use lm_ggml_add_inplace instead");
 
     // dst = a
     // view(dst, nb1, nb2, nb3, offset) += b
@@ -1496,13 +1307,6 @@ extern "C" {
             struct lm_ggml_tensor  * a,
             struct lm_ggml_tensor  * b);
 
-    // change the precision of a matrix multiplication
-    // set to LM_GGML_PREC_F32 for higher precision (useful for phi-2)
-    LM_GGML_DEPRECATED(LM_GGML_API void lm_ggml_mul_mat_set_prec(
-            struct lm_ggml_tensor * a,
-            enum lm_ggml_prec       prec),
-        "use lm_ggml_prec_set_acc() instead");
-
     // change the hint of a matrix multiplication
     LM_GGML_API void lm_ggml_mul_mat_set_hint(
             struct lm_ggml_tensor * a,
@@ -1515,6 +1319,7 @@ extern "C" {
     // note: this op has undefined behaviour if a given `a` is referenced more than once for a given `b`
     //       (i.e. duplicate experts per token are not guaranteed to be supported in all backends)
     // TODO: add backend support: https://github.com/ggml-org/llama.cpp/pull/29998#issuecomment-6153742533
+    // the CPU backend skips negative ids, their rows of the result are zero
     LM_GGML_API struct lm_ggml_tensor * lm_ggml_mul_mat_id(
             struct lm_ggml_context * ctx,
             struct lm_ggml_tensor  * as,
@@ -1773,30 +1578,6 @@ extern "C" {
         struct lm_ggml_context     * ctx,
         struct lm_ggml_tensor      * a);
 
-    // set elements above the diagonal to -INF
-    LM_GGML_API struct lm_ggml_tensor * lm_ggml_diag_mask_inf(
-            struct lm_ggml_context * ctx,
-            struct lm_ggml_tensor  * a,
-            int                   n_past);
-
-    // in-place, returns view(a)
-    LM_GGML_API struct lm_ggml_tensor * lm_ggml_diag_mask_inf_inplace(
-            struct lm_ggml_context * ctx,
-            struct lm_ggml_tensor  * a,
-            int                   n_past);
-
-    // set elements above the diagonal to 0
-    LM_GGML_API struct lm_ggml_tensor * lm_ggml_diag_mask_zero(
-            struct lm_ggml_context * ctx,
-            struct lm_ggml_tensor  * a,
-            int                   n_past);
-
-    // in-place, returns view(a)
-    LM_GGML_API struct lm_ggml_tensor * lm_ggml_diag_mask_zero_inplace(
-            struct lm_ggml_context * ctx,
-            struct lm_ggml_tensor  * a,
-            int                   n_past);
-
     LM_GGML_API struct lm_ggml_tensor * lm_ggml_clamp(
             struct lm_ggml_context * ctx,
             struct lm_ggml_tensor  * a,
@@ -2000,40 +1781,6 @@ extern "C" {
             float                 beta_fast,
             float                 beta_slow);
 
-    LM_GGML_DEPRECATED(LM_GGML_API struct lm_ggml_tensor * lm_ggml_rope_custom(
-            struct lm_ggml_context * ctx,
-            struct lm_ggml_tensor  * a,
-            struct lm_ggml_tensor  * b,
-            int                   n_dims,
-            int                   mode,
-            int                   n_ctx_orig,
-            float                 freq_base,
-            float                 freq_scale,
-            float                 ext_factor,
-            float                 attn_factor,
-            float                 beta_fast,
-            float                 beta_slow),
-        "use lm_ggml_rope_ext instead");
-
-    LM_GGML_DEPRECATED(LM_GGML_API struct lm_ggml_tensor * lm_ggml_rope_custom_inplace(
-            struct lm_ggml_context * ctx,
-            struct lm_ggml_tensor  * a,
-            struct lm_ggml_tensor  * b,
-            int                   n_dims,
-            int                   mode,
-            int                   n_ctx_orig,
-            float                 freq_base,
-            float                 freq_scale,
-            float                 ext_factor,
-            float                 attn_factor,
-            float                 beta_fast,
-            float                 beta_slow),
-        "use lm_ggml_rope_ext_inplace instead");
-
-    // compute correction dims for YaRN RoPE scaling
-    LM_GGML_API void lm_ggml_rope_yarn_corr_dims(
-        int n_dims, int n_ctx_orig, float freq_base, float beta_fast, float beta_slow, float dims[2]);
-
     // rotary position embedding backward, i.e compute dx from dy
     // a - dy
     LM_GGML_API struct lm_ggml_tensor * lm_ggml_rope_ext_back(
@@ -2075,6 +1822,11 @@ extern "C" {
     LM_GGML_API struct lm_ggml_tensor * lm_ggml_rope_set_offset(
             struct lm_ggml_tensor  * a,
             int                   n_offs);
+
+    // control rounding of YaRN correction bounds (default: true)
+    LM_GGML_API struct lm_ggml_tensor * lm_ggml_rope_set_truncate(
+            struct lm_ggml_tensor * a,
+            bool                 truncate);
 
     // im2col
     // converts data into a format that effectively results in a convolution when combined with matrix multiplication
@@ -2334,7 +2086,7 @@ extern "C" {
         LM_GGML_SCALE_MODE_BILINEAR = 1,
         LM_GGML_SCALE_MODE_BICUBIC  = 2,
 
-        LM_GGML_SCALE_MODE_COUNT
+        LM_GGML_SCALE_MODE_COUNT = 3
     };
 
     enum lm_ggml_scale_flag {
@@ -2349,18 +2101,6 @@ extern "C" {
             struct lm_ggml_tensor  * a,
             int                   scale_factor,
             enum lm_ggml_scale_mode  mode);
-
-    // interpolate
-    // interpolate scale to specified dimensions
-    LM_GGML_DEPRECATED(LM_GGML_API struct lm_ggml_tensor * lm_ggml_upscale_ext(
-            struct lm_ggml_context * ctx,
-            struct lm_ggml_tensor  * a,
-            int                   ne0,
-            int                   ne1,
-            int                   ne2,
-            int                   ne3,
-            enum lm_ggml_scale_mode  mode),
-        "use lm_ggml_interpolate instead");
 
     // Up- or downsamples the input to the specified size.
     // 2D scale modes (eg. bilinear) are applied to the first two dimensions.
@@ -2512,10 +2252,23 @@ extern "C" {
             float                 max_bias,
             float                 logit_softcap);
 
-    LM_GGML_DEPRECATED(LM_GGML_API void lm_ggml_flash_attn_ext_set_prec(
-            struct lm_ggml_tensor * a,
-            enum lm_ggml_prec       prec),
-        "use lm_ggml_prec_set_acc() instead");
+    // same as lm_ggml_flash_attn_ext, but each q slice attends to its own list of K/V rows
+    // q:       [n_embd_k, n_batch, n_head,    ne3]
+    // k:       [n_embd_k, n_rows,  n_head_kv, 1  ] shared by all q slices
+    // v:       [n_embd_v, n_rows,  n_head_kv, 1  ]
+    // mask:    [n_kv,     n_batch, ne32,      ne3]
+    // kv_rows: [n_kv,     ne3] I32, mask column i of slice i3 uses row kv_rows[i, i3] of k and v
+    // negative rows are padding, their mask entries must be -inf
+    LM_GGML_API struct lm_ggml_tensor * lm_ggml_flash_attn_ext_rows(
+            struct lm_ggml_context * ctx,
+            struct lm_ggml_tensor  * q,
+            struct lm_ggml_tensor  * k,
+            struct lm_ggml_tensor  * v,
+            struct lm_ggml_tensor  * mask,
+            struct lm_ggml_tensor  * kv_rows,
+            float                 scale,
+            float                 max_bias,
+            float                 logit_softcap);
 
     LM_GGML_API enum lm_ggml_prec lm_ggml_flash_attn_ext_get_prec(
             const struct lm_ggml_tensor * a);

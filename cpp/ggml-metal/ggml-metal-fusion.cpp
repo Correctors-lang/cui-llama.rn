@@ -345,9 +345,6 @@ static bool lm_ggml_metal_fusion_check_snake(
 
 #define LM_GGML_METAL_TOPK_MOE_MAX_EXPERTS 1024
 
-// SOFT_MAX + ARGSORT + GET_ROWS (plus optional norm/scale) for MoE routing.
-// This is a multi-output elision chain: the fused kernel writes both the selected
-// expert ids and the gathered/normalized routing weights.
 static const std::vector<lm_ggml_op> ops_topk_moe = {
     LM_GGML_OP_SOFT_MAX, LM_GGML_OP_RESHAPE, LM_GGML_OP_ARGSORT, LM_GGML_OP_VIEW, LM_GGML_OP_GET_ROWS
 };
@@ -362,6 +359,60 @@ static const std::vector<lm_ggml_op> ops_topk_moe_norm_scale = {
     LM_GGML_OP_SOFT_MAX, LM_GGML_OP_RESHAPE, LM_GGML_OP_ARGSORT, LM_GGML_OP_VIEW, LM_GGML_OP_GET_ROWS,
     LM_GGML_OP_RESHAPE, LM_GGML_OP_SUM_ROWS, LM_GGML_OP_CLAMP, LM_GGML_OP_DIV, LM_GGML_OP_RESHAPE, LM_GGML_OP_SCALE
 };
+static const std::vector<lm_ggml_op> ops_topk_moe_norm_bias = {
+    LM_GGML_OP_SOFT_MAX, LM_GGML_OP_RESHAPE, LM_GGML_OP_ARGSORT, LM_GGML_OP_VIEW, LM_GGML_OP_GET_ROWS,
+    LM_GGML_OP_RESHAPE, LM_GGML_OP_SUM_ROWS, LM_GGML_OP_SCALE, LM_GGML_OP_DIV, LM_GGML_OP_RESHAPE
+};
+static const std::vector<lm_ggml_op> ops_topk_moe_norm_scale_bias = {
+    LM_GGML_OP_SOFT_MAX, LM_GGML_OP_RESHAPE, LM_GGML_OP_ARGSORT, LM_GGML_OP_VIEW, LM_GGML_OP_GET_ROWS,
+    LM_GGML_OP_RESHAPE, LM_GGML_OP_SUM_ROWS, LM_GGML_OP_SCALE, LM_GGML_OP_DIV, LM_GGML_OP_RESHAPE, LM_GGML_OP_SCALE
+};
+
+static const std::vector<lm_ggml_op> ops_topk_moe_sp = {
+    LM_GGML_OP_UNARY, LM_GGML_OP_SQRT, LM_GGML_OP_RESHAPE, LM_GGML_OP_ADD, LM_GGML_OP_ARGSORT, LM_GGML_OP_VIEW, LM_GGML_OP_GET_ROWS
+};
+static const std::vector<lm_ggml_op> ops_topk_moe_sp_scale = {
+    LM_GGML_OP_UNARY, LM_GGML_OP_SQRT, LM_GGML_OP_RESHAPE, LM_GGML_OP_ADD, LM_GGML_OP_ARGSORT, LM_GGML_OP_VIEW, LM_GGML_OP_GET_ROWS, LM_GGML_OP_SCALE
+};
+static const std::vector<lm_ggml_op> ops_topk_moe_sp_norm = {
+    LM_GGML_OP_UNARY, LM_GGML_OP_SQRT, LM_GGML_OP_RESHAPE, LM_GGML_OP_ADD, LM_GGML_OP_ARGSORT, LM_GGML_OP_VIEW, LM_GGML_OP_GET_ROWS,
+    LM_GGML_OP_RESHAPE, LM_GGML_OP_SUM_ROWS, LM_GGML_OP_CLAMP, LM_GGML_OP_DIV, LM_GGML_OP_RESHAPE
+};
+static const std::vector<lm_ggml_op> ops_topk_moe_sp_norm_scale = {
+    LM_GGML_OP_UNARY, LM_GGML_OP_SQRT, LM_GGML_OP_RESHAPE, LM_GGML_OP_ADD, LM_GGML_OP_ARGSORT, LM_GGML_OP_VIEW, LM_GGML_OP_GET_ROWS,
+    LM_GGML_OP_RESHAPE, LM_GGML_OP_SUM_ROWS, LM_GGML_OP_CLAMP, LM_GGML_OP_DIV, LM_GGML_OP_RESHAPE, LM_GGML_OP_SCALE
+};
+static const std::vector<lm_ggml_op> ops_topk_moe_sp_norm_bias = {
+    LM_GGML_OP_UNARY, LM_GGML_OP_SQRT, LM_GGML_OP_RESHAPE, LM_GGML_OP_ADD, LM_GGML_OP_ARGSORT, LM_GGML_OP_VIEW, LM_GGML_OP_GET_ROWS,
+    LM_GGML_OP_RESHAPE, LM_GGML_OP_SUM_ROWS, LM_GGML_OP_SCALE, LM_GGML_OP_DIV, LM_GGML_OP_RESHAPE
+};
+static const std::vector<lm_ggml_op> ops_topk_moe_sp_norm_scale_bias = {
+    LM_GGML_OP_UNARY, LM_GGML_OP_SQRT, LM_GGML_OP_RESHAPE, LM_GGML_OP_ADD, LM_GGML_OP_ARGSORT, LM_GGML_OP_VIEW, LM_GGML_OP_GET_ROWS,
+    LM_GGML_OP_RESHAPE, LM_GGML_OP_SUM_ROWS, LM_GGML_OP_SCALE, LM_GGML_OP_DIV, LM_GGML_OP_RESHAPE, LM_GGML_OP_SCALE
+};
+
+static const std::vector<lm_ggml_op> ops_topk_moe_sig = {
+    LM_GGML_OP_UNARY, LM_GGML_OP_RESHAPE, LM_GGML_OP_ADD, LM_GGML_OP_ARGSORT, LM_GGML_OP_VIEW, LM_GGML_OP_GET_ROWS
+};
+static const std::vector<lm_ggml_op> ops_topk_moe_sig_scale = {
+    LM_GGML_OP_UNARY, LM_GGML_OP_RESHAPE, LM_GGML_OP_ADD, LM_GGML_OP_ARGSORT, LM_GGML_OP_VIEW, LM_GGML_OP_GET_ROWS, LM_GGML_OP_SCALE
+};
+static const std::vector<lm_ggml_op> ops_topk_moe_sig_norm = {
+    LM_GGML_OP_UNARY, LM_GGML_OP_RESHAPE, LM_GGML_OP_ADD, LM_GGML_OP_ARGSORT, LM_GGML_OP_VIEW, LM_GGML_OP_GET_ROWS,
+    LM_GGML_OP_RESHAPE, LM_GGML_OP_SUM_ROWS, LM_GGML_OP_CLAMP, LM_GGML_OP_DIV, LM_GGML_OP_RESHAPE
+};
+static const std::vector<lm_ggml_op> ops_topk_moe_sig_norm_scale = {
+    LM_GGML_OP_UNARY, LM_GGML_OP_RESHAPE, LM_GGML_OP_ADD, LM_GGML_OP_ARGSORT, LM_GGML_OP_VIEW, LM_GGML_OP_GET_ROWS,
+    LM_GGML_OP_RESHAPE, LM_GGML_OP_SUM_ROWS, LM_GGML_OP_CLAMP, LM_GGML_OP_DIV, LM_GGML_OP_RESHAPE, LM_GGML_OP_SCALE
+};
+static const std::vector<lm_ggml_op> ops_topk_moe_sig_norm_bias = {
+    LM_GGML_OP_UNARY, LM_GGML_OP_RESHAPE, LM_GGML_OP_ADD, LM_GGML_OP_ARGSORT, LM_GGML_OP_VIEW, LM_GGML_OP_GET_ROWS,
+    LM_GGML_OP_RESHAPE, LM_GGML_OP_SUM_ROWS, LM_GGML_OP_SCALE, LM_GGML_OP_DIV, LM_GGML_OP_RESHAPE
+};
+static const std::vector<lm_ggml_op> ops_topk_moe_sig_norm_scale_bias = {
+    LM_GGML_OP_UNARY, LM_GGML_OP_RESHAPE, LM_GGML_OP_ADD, LM_GGML_OP_ARGSORT, LM_GGML_OP_VIEW, LM_GGML_OP_GET_ROWS,
+    LM_GGML_OP_RESHAPE, LM_GGML_OP_SUM_ROWS, LM_GGML_OP_SCALE, LM_GGML_OP_DIV, LM_GGML_OP_RESHAPE, LM_GGML_OP_SCALE
+};
 
 static bool lm_ggml_metal_fusion_check_topk_moe(
         const lm_ggml_metal_fusion       * fusion,
@@ -375,8 +426,11 @@ static bool lm_ggml_metal_fusion_check_topk_moe(
 
     const int n_ops = (int) fusion->ops.size();
 
-    const bool with_norm  = n_ops >= 6;
-    const bool with_scale = n_ops == 4 || n_ops == 7;
+    bool with_norm = false;
+    for (int j = 0; j < n_ops; ++j) {
+        with_norm |= fusion->ops[j] == LM_GGML_OP_SUM_ROWS;
+    }
+    const bool with_scale = fusion->ops[n_ops - 1] == LM_GGML_OP_SCALE;
 
     // the fusion table operates on the non-empty node sequence; the raw graph also
     // contains the RESHAPE/VIEW nodes that the fused kernel elides.
@@ -411,24 +465,70 @@ static bool lm_ggml_metal_fusion_check_topk_moe(
         }
     }
 
-    const lm_ggml_tensor * softmax        = gf->nodes[raw_start];
-    const lm_ggml_tensor * probs_reshaped = gf->nodes[raw_start + 1];
-    const lm_ggml_tensor * argsort        = gf->nodes[raw_start + 2];
-    const lm_ggml_tensor * ids            = gf->nodes[raw_start + 3];
-    const lm_ggml_tensor * get_rows       = gf->nodes[raw_start + 4];
-    const lm_ggml_tensor * out            = gf->nodes[raw_end];
-    const lm_ggml_tensor * logits         = softmax->src[0];
+    const lm_ggml_tensor * first = gf->nodes[raw_start];
+    const lm_ggml_tensor * out   = gf->nodes[raw_end];
 
-    // the fused kernel implements plain softmax only
-    float scale   = 1.0f;
-    float max_bias = 0.0f;
-    memcpy(&scale,    ((const int32_t *) softmax->op_params) + 0, sizeof(scale));
-    memcpy(&max_bias, ((const int32_t *) softmax->op_params) + 1, sizeof(max_bias));
-    if (scale != 1.0f || max_bias != 0.0f || softmax->src[1] || softmax->src[2]) {
+    // the unary chains start at the sigmoid or the softplus node and rank biased scores
+    const bool with_unary = first->op == LM_GGML_OP_UNARY;
+    const bool with_sp    = with_unary && lm_ggml_get_unary_op(first) == LM_GGML_UNARY_OP_SOFTPLUS;
+    const bool with_sig   = with_unary && lm_ggml_get_unary_op(first) == LM_GGML_UNARY_OP_SIGMOID;
+
+    if (with_unary && !with_sp && !with_sig) {
         return false;
     }
 
-    if (logits->type != LM_GGML_TYPE_F32 || softmax->type != LM_GGML_TYPE_F32 ||
+    const lm_ggml_tensor * probs;          // the scoring output
+    const lm_ggml_tensor * scores;         // the node the argsort ranks (adds the bias for the unary chains)
+    const lm_ggml_tensor * probs_reshaped;
+    const lm_ggml_tensor * argsort;
+    const lm_ggml_tensor * ids;
+    const lm_ggml_tensor * get_rows;
+    const lm_ggml_tensor * logits = first->src[0];
+    int ids_off;
+
+    if (with_unary) {
+        // the softplus chains add a SQRT node, the sigmoid chains start at the sigmoid node
+        const int base = with_sp ? 1 : 0;
+
+        probs          = gf->nodes[raw_start + base + 0];
+        probs_reshaped = gf->nodes[raw_start + base + 1];
+        scores         = gf->nodes[raw_start + base + 2];
+        argsort        = gf->nodes[raw_start + base + 3];
+        ids            = gf->nodes[raw_start + base + 4];
+        get_rows       = gf->nodes[raw_start + base + 5];
+        ids_off        = base + 4;
+
+        if (scores->op != LM_GGML_OP_ADD || scores->src[0] != probs ||
+            (with_sp && (probs->op != LM_GGML_OP_SQRT || probs->src[0] != first))) {
+            return false;
+        }
+
+        // the selection bias is a per-expert vector shared by all rows
+        const lm_ggml_tensor * bias = scores->src[1];
+        if (bias->type != LM_GGML_TYPE_F32 || scores->type != LM_GGML_TYPE_F32 || !lm_ggml_is_contiguous(bias) ||
+            bias->ne[0] != probs->ne[0] || bias->ne[1] != 1 || bias->ne[2] != 1 || bias->ne[3] != 1) {
+            return false;
+        }
+    } else {
+        probs          = first;
+        scores         = first;
+        probs_reshaped = gf->nodes[raw_start + 1];
+        argsort        = gf->nodes[raw_start + 2];
+        ids            = gf->nodes[raw_start + 3];
+        get_rows       = gf->nodes[raw_start + 4];
+        ids_off        = 3;
+
+        // the fused kernel implements plain softmax only
+        float scale    = 1.0f;
+        float max_bias = 0.0f;
+        memcpy(&scale,    ((const int32_t *) first->op_params) + 0, sizeof(scale));
+        memcpy(&max_bias, ((const int32_t *) first->op_params) + 1, sizeof(max_bias));
+        if (scale != 1.0f || max_bias != 0.0f || first->src[1] || first->src[2]) {
+            return false;
+        }
+    }
+
+    if (logits->type != LM_GGML_TYPE_F32 || probs->type != LM_GGML_TYPE_F32 ||
         out->type != LM_GGML_TYPE_F32 || ids->type != LM_GGML_TYPE_I32) {
         return false;
     }
@@ -455,38 +555,40 @@ static bool lm_ggml_metal_fusion_check_topk_moe(
         return false;
     }
 
-    if (probs_reshaped->src[0] != softmax || argsort->src[0] != softmax ||
+    // the top-k gathers the unbiased scores, the argsort ranks the biased ones
+    if (probs_reshaped->src[0] != probs || argsort->src[0] != scores ||
         ids->src[0] != argsort || get_rows->src[0] != probs_reshaped || get_rows->src[1] != ids) {
         return false;
     }
 
     if (with_norm) {
-        const lm_ggml_tensor * weights_reshaped = gf->nodes[raw_start + 5];
-        const lm_ggml_tensor * sum_rows         = gf->nodes[raw_start + 6];
-        const lm_ggml_tensor * clamp            = gf->nodes[raw_start + 7];
-        const lm_ggml_tensor * div              = gf->nodes[raw_start + 8];
-        const lm_ggml_tensor * out_reshaped     = gf->nodes[raw_start + 9];
+        const int norm_off = with_unary ? 6 + (with_sp ? 1 : 0) : 5;
+
+        const lm_ggml_tensor * weights_reshaped = gf->nodes[raw_start + norm_off + 0];
+        const lm_ggml_tensor * sum_rows         = gf->nodes[raw_start + norm_off + 1];
+        const lm_ggml_tensor * denom            = gf->nodes[raw_start + norm_off + 2];
+        const lm_ggml_tensor * div              = gf->nodes[raw_start + norm_off + 3];
+        const lm_ggml_tensor * out_reshaped     = gf->nodes[raw_start + norm_off + 4];
 
         if (weights_reshaped->src[0] != get_rows || sum_rows->src[0] != weights_reshaped ||
-            clamp->src[0] != sum_rows || div->src[0] != weights_reshaped || div->src[1] != clamp ||
+            denom->src[0] != sum_rows || div->src[0] != weights_reshaped || div->src[1] != denom ||
             out_reshaped->src[0] != div) {
             return false;
         }
 
-        if (with_scale) {
-            const lm_ggml_tensor * scale_node = gf->nodes[raw_start + 10];
-            if (scale_node->src[0] != out_reshaped) {
-                return false;
-            }
-        }
-    } else if (with_scale) {
-        const lm_ggml_tensor * scale_node = gf->nodes[raw_start + 5];
-        if (scale_node->src[0] != get_rows) {
+        // the kernel applies the sum adjustment as a lower clamp or an additive bias, never a scale
+        if (denom->op == LM_GGML_OP_SCALE && lm_ggml_get_op_params_f32(denom, 0) != 1.0f) {
             return false;
         }
+
+        if (with_scale && out->src[0] != out_reshaped) {
+            return false;
+        }
+    } else if (with_scale && out->src[0] != get_rows) {
+        return false;
     }
 
-    const int outputs[2] = { raw_start + 3, raw_end };
+    const int outputs[2] = { raw_start + ids_off, raw_end };
     if (!lm_ggml_can_fuse_subgraph_ext(gf, raw_idxs, raw_count, ops_all.data(), outputs, 2)) {
         return false;
     }
@@ -763,33 +865,54 @@ static const std::vector<lm_ggml_op> ops_moe_reduce_8 = {
 static const std::vector<lm_ggml_op> ops_mul_mat_add = { LM_GGML_OP_MUL_MAT, LM_GGML_OP_ADD };
 
 static const std::vector<lm_ggml_metal_fusion> lm_ggml_metal_fusions = {
-    { LM_GGML_METAL_FUSION_NORM_MUL,       ops_norm_mul,               {},     false, lm_ggml_metal_fusion_check_norm },
-    { LM_GGML_METAL_FUSION_NORM_MUL_ADD,   ops_norm_mul_add,           {},     false, lm_ggml_metal_fusion_check_norm },
-    { LM_GGML_METAL_FUSION_NORM_SCALE,     ops_norm_scale,             {},     false, lm_ggml_metal_fusion_check_norm },
-    { LM_GGML_METAL_FUSION_NORM_MUL,       ops_rms_norm_mul,           {},     false, lm_ggml_metal_fusion_check_norm },
-    { LM_GGML_METAL_FUSION_NORM_MUL_ADD,   ops_rms_norm_mul_add,       {},     false, lm_ggml_metal_fusion_check_norm },
-    { LM_GGML_METAL_FUSION_NORM_SCALE,     ops_rms_norm_scale,         {},     false, lm_ggml_metal_fusion_check_norm },
-    { LM_GGML_METAL_FUSION_ADD_CHAIN,      ops_add_2,                  {},     false, lm_ggml_metal_fusion_check_add_chain },
-    { LM_GGML_METAL_FUSION_ADD_CHAIN,      ops_add_3,                  {},     false, lm_ggml_metal_fusion_check_add_chain },
-    { LM_GGML_METAL_FUSION_ADD_CHAIN,      ops_add_4,                  {},     false, lm_ggml_metal_fusion_check_add_chain },
-    { LM_GGML_METAL_FUSION_ADD_CHAIN,      ops_add_5,                  {},     false, lm_ggml_metal_fusion_check_add_chain },
-    { LM_GGML_METAL_FUSION_ADD_CHAIN,      ops_add_6,                  {},     false, lm_ggml_metal_fusion_check_add_chain },
-    { LM_GGML_METAL_FUSION_ADD_CHAIN,      ops_add_7,                  {},     false, lm_ggml_metal_fusion_check_add_chain },
-    { LM_GGML_METAL_FUSION_SNAKE,          ops_snake,                  {},     false, lm_ggml_metal_fusion_check_snake },
-    { LM_GGML_METAL_FUSION_GDN_CACHE,      ops_gdn_cache,              {},     true,  lm_ggml_metal_fusion_check_gdn_cache },
-    { LM_GGML_METAL_FUSION_TOPK_MOE,       ops_topk_moe,               {1},    true,  lm_ggml_metal_fusion_check_topk_moe },
-    { LM_GGML_METAL_FUSION_TOPK_MOE,       ops_topk_moe_scale,         {1},    true,  lm_ggml_metal_fusion_check_topk_moe },
-    { LM_GGML_METAL_FUSION_TOPK_MOE,       ops_topk_moe_norm,          {1},    true,  lm_ggml_metal_fusion_check_topk_moe },
-    { LM_GGML_METAL_FUSION_TOPK_MOE,       ops_topk_moe_norm_scale,    {1},    true,  lm_ggml_metal_fusion_check_topk_moe },
-    { LM_GGML_METAL_FUSION_MOE_REDUCE,     ops_moe_reduce_2,           {},     true,  lm_ggml_metal_fusion_check_moe_reduce },
-    { LM_GGML_METAL_FUSION_MOE_REDUCE,     ops_moe_reduce_3,           {},     true,  lm_ggml_metal_fusion_check_moe_reduce },
-    { LM_GGML_METAL_FUSION_MOE_REDUCE,     ops_moe_reduce_4,           {},     true,  lm_ggml_metal_fusion_check_moe_reduce },
-    { LM_GGML_METAL_FUSION_MOE_REDUCE,     ops_moe_reduce_5,           {},     true,  lm_ggml_metal_fusion_check_moe_reduce },
-    { LM_GGML_METAL_FUSION_MOE_REDUCE,     ops_moe_reduce_6,           {},     true,  lm_ggml_metal_fusion_check_moe_reduce },
-    { LM_GGML_METAL_FUSION_MOE_REDUCE,     ops_moe_reduce_7,           {},     true,  lm_ggml_metal_fusion_check_moe_reduce },
-    { LM_GGML_METAL_FUSION_MOE_REDUCE,     ops_moe_reduce_8,           {},     true,  lm_ggml_metal_fusion_check_moe_reduce },
-    { LM_GGML_METAL_FUSION_SSM_CONV_SILU,  ops_ssm_conv_silu,          {},     false, lm_ggml_metal_fusion_check_ssm_conv_silu },
-    { LM_GGML_METAL_FUSION_MUL_MAT_ADD,    ops_mul_mat_add,            {},     false, lm_ggml_metal_fusion_check_mul_mat_add },
+    { LM_GGML_METAL_FUSION_NORM_MUL,     ops_norm_mul,         {}, false, lm_ggml_metal_fusion_check_norm },
+    { LM_GGML_METAL_FUSION_NORM_MUL_ADD, ops_norm_mul_add,     {}, false, lm_ggml_metal_fusion_check_norm },
+    { LM_GGML_METAL_FUSION_NORM_SCALE,   ops_norm_scale,       {}, false, lm_ggml_metal_fusion_check_norm },
+    { LM_GGML_METAL_FUSION_NORM_MUL,     ops_rms_norm_mul,     {}, false, lm_ggml_metal_fusion_check_norm },
+    { LM_GGML_METAL_FUSION_NORM_MUL_ADD, ops_rms_norm_mul_add, {}, false, lm_ggml_metal_fusion_check_norm },
+    { LM_GGML_METAL_FUSION_NORM_SCALE,   ops_rms_norm_scale,   {}, false, lm_ggml_metal_fusion_check_norm },
+
+    { LM_GGML_METAL_FUSION_ADD_CHAIN, ops_add_2, {}, false, lm_ggml_metal_fusion_check_add_chain },
+    { LM_GGML_METAL_FUSION_ADD_CHAIN, ops_add_3, {}, false, lm_ggml_metal_fusion_check_add_chain },
+    { LM_GGML_METAL_FUSION_ADD_CHAIN, ops_add_4, {}, false, lm_ggml_metal_fusion_check_add_chain },
+    { LM_GGML_METAL_FUSION_ADD_CHAIN, ops_add_5, {}, false, lm_ggml_metal_fusion_check_add_chain },
+    { LM_GGML_METAL_FUSION_ADD_CHAIN, ops_add_6, {}, false, lm_ggml_metal_fusion_check_add_chain },
+    { LM_GGML_METAL_FUSION_ADD_CHAIN, ops_add_7, {}, false, lm_ggml_metal_fusion_check_add_chain },
+
+    { LM_GGML_METAL_FUSION_SNAKE, ops_snake, {}, false, lm_ggml_metal_fusion_check_snake },
+
+    { LM_GGML_METAL_FUSION_GDN_CACHE, ops_gdn_cache, {}, true, lm_ggml_metal_fusion_check_gdn_cache },
+
+    { LM_GGML_METAL_FUSION_TOPK_MOE, ops_topk_moe,                     {1}, true, lm_ggml_metal_fusion_check_topk_moe },
+    { LM_GGML_METAL_FUSION_TOPK_MOE, ops_topk_moe_scale,               {1}, true, lm_ggml_metal_fusion_check_topk_moe },
+    { LM_GGML_METAL_FUSION_TOPK_MOE, ops_topk_moe_norm,                {1}, true, lm_ggml_metal_fusion_check_topk_moe },
+    { LM_GGML_METAL_FUSION_TOPK_MOE, ops_topk_moe_norm_scale,          {1}, true, lm_ggml_metal_fusion_check_topk_moe },
+    { LM_GGML_METAL_FUSION_TOPK_MOE, ops_topk_moe_norm_bias,           {1}, true, lm_ggml_metal_fusion_check_topk_moe },
+    { LM_GGML_METAL_FUSION_TOPK_MOE, ops_topk_moe_norm_scale_bias,     {1}, true, lm_ggml_metal_fusion_check_topk_moe },
+    { LM_GGML_METAL_FUSION_TOPK_MOE, ops_topk_moe_sp,                  {3}, true, lm_ggml_metal_fusion_check_topk_moe },
+    { LM_GGML_METAL_FUSION_TOPK_MOE, ops_topk_moe_sp_scale,            {3}, true, lm_ggml_metal_fusion_check_topk_moe },
+    { LM_GGML_METAL_FUSION_TOPK_MOE, ops_topk_moe_sp_norm,             {3}, true, lm_ggml_metal_fusion_check_topk_moe },
+    { LM_GGML_METAL_FUSION_TOPK_MOE, ops_topk_moe_sp_norm_scale,       {3}, true, lm_ggml_metal_fusion_check_topk_moe },
+    { LM_GGML_METAL_FUSION_TOPK_MOE, ops_topk_moe_sp_norm_bias,        {3}, true, lm_ggml_metal_fusion_check_topk_moe },
+    { LM_GGML_METAL_FUSION_TOPK_MOE, ops_topk_moe_sp_norm_scale_bias,  {3}, true, lm_ggml_metal_fusion_check_topk_moe },
+    { LM_GGML_METAL_FUSION_TOPK_MOE, ops_topk_moe_sig,                 {2}, true, lm_ggml_metal_fusion_check_topk_moe },
+    { LM_GGML_METAL_FUSION_TOPK_MOE, ops_topk_moe_sig_scale,           {2}, true, lm_ggml_metal_fusion_check_topk_moe },
+    { LM_GGML_METAL_FUSION_TOPK_MOE, ops_topk_moe_sig_norm,            {2}, true, lm_ggml_metal_fusion_check_topk_moe },
+    { LM_GGML_METAL_FUSION_TOPK_MOE, ops_topk_moe_sig_norm_scale,      {2}, true, lm_ggml_metal_fusion_check_topk_moe },
+    { LM_GGML_METAL_FUSION_TOPK_MOE, ops_topk_moe_sig_norm_bias,       {2}, true, lm_ggml_metal_fusion_check_topk_moe },
+    { LM_GGML_METAL_FUSION_TOPK_MOE, ops_topk_moe_sig_norm_scale_bias, {2}, true, lm_ggml_metal_fusion_check_topk_moe },
+
+    { LM_GGML_METAL_FUSION_MOE_REDUCE, ops_moe_reduce_2, {}, true, lm_ggml_metal_fusion_check_moe_reduce },
+    { LM_GGML_METAL_FUSION_MOE_REDUCE, ops_moe_reduce_3, {}, true, lm_ggml_metal_fusion_check_moe_reduce },
+    { LM_GGML_METAL_FUSION_MOE_REDUCE, ops_moe_reduce_4, {}, true, lm_ggml_metal_fusion_check_moe_reduce },
+    { LM_GGML_METAL_FUSION_MOE_REDUCE, ops_moe_reduce_5, {}, true, lm_ggml_metal_fusion_check_moe_reduce },
+    { LM_GGML_METAL_FUSION_MOE_REDUCE, ops_moe_reduce_6, {}, true, lm_ggml_metal_fusion_check_moe_reduce },
+    { LM_GGML_METAL_FUSION_MOE_REDUCE, ops_moe_reduce_7, {}, true, lm_ggml_metal_fusion_check_moe_reduce },
+    { LM_GGML_METAL_FUSION_MOE_REDUCE, ops_moe_reduce_8, {}, true, lm_ggml_metal_fusion_check_moe_reduce },
+
+    { LM_GGML_METAL_FUSION_SSM_CONV_SILU, ops_ssm_conv_silu, {}, false, lm_ggml_metal_fusion_check_ssm_conv_silu },
+
+    { LM_GGML_METAL_FUSION_MUL_MAT_ADD, ops_mul_mat_add, {}, false, lm_ggml_metal_fusion_check_mul_mat_add },
 };
 
 // ---- alloc deps -----------------------------------------------------------

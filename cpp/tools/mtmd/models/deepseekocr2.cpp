@@ -1,6 +1,6 @@
 #include "models.h"
 
-lm_ggml_cgraph * clip_graph_deepseekocr2::build() {
+lm_ggml_cgraph * mtmd_graph_deepseekocr2::build() {
     LM_GGML_ASSERT(hparams.n_head_kv > 0);
     LM_GGML_ASSERT(n_head % hparams.n_head_kv == 0);
 
@@ -45,7 +45,7 @@ lm_ggml_cgraph * clip_graph_deepseekocr2::build() {
 
         lm_ggml_tensor * inp_pos = lm_ggml_cast(ctx0, lm_ggml_arange(ctx0, 0, seq_len, 1), LM_GGML_TYPE_I32);
 
-        auto add_rope = [&](lm_ggml_tensor * x, const clip_layer &) {
+        auto add_rope = [&](lm_ggml_tensor * x, const mtmd_layer &) {
             return lm_ggml_rope_ext(ctx0, x, inp_pos, nullptr, d_head,
                                  LM_GGML_ROPE_TYPE_NEOX, 131072, 1000000, 1, 0, 1, 0, 0);
         };

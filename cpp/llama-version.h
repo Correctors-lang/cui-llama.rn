@@ -1,5 +1,5 @@
 #pragma once
 
 // Généré par scripts/bootstrap.sh depuis le sous-module llama.cpp.
-#define LLAMA_VERSION "b11880"
-#define LLAMA_COMMIT  "7790a92"
+#define LLAMA_VERSION "1.0.0"
+#define LLAMA_COMMIT  "b1b770d"

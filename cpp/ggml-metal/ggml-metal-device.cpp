@@ -507,6 +507,47 @@ lm_ggml_metal_pipeline_with_params lm_ggml_metal_library_get_pipeline_lightning_
     return res;
 }
 
+lm_ggml_metal_pipeline_with_params lm_ggml_metal_library_get_pipeline_top_k_mask(
+        lm_ggml_metal_library_t lib,
+        const lm_ggml_tensor * op,
+        bool    fill,
+        bool    has_score,
+        bool    has_blocks,
+        bool    has_extra,
+        bool    vec) {
+    LM_GGML_ASSERT(op->op == LM_GGML_OP_TOP_K_MASK);
+
+    char base[256];
+    char name[256];
+
+    snprintf(base, 256, "kernel_top_k_mask%s_%s", fill ? "_fill" : "", lm_ggml_type_name(op->type));
+
+    lm_ggml_metal_pipeline_with_params res;
+
+    lm_ggml_metal_cv_t cv = lm_ggml_metal_cv_init();
+
+    if (fill) {
+        snprintf(name, 256, "%s_vec=%d", base, vec ? 1 : 0);
+
+        lm_ggml_metal_cv_set_bool(cv, vec, FC_TOP_K_MASK + 3);
+    } else {
+        snprintf(name, 256, "%s_sc=%d_bl=%d_ex=%d", base, has_score ? 1 : 0, has_blocks ? 1 : 0, has_extra ? 1 : 0);
+
+        lm_ggml_metal_cv_set_bool(cv, has_score,  FC_TOP_K_MASK + 0);
+        lm_ggml_metal_cv_set_bool(cv, has_blocks, FC_TOP_K_MASK + 1);
+        lm_ggml_metal_cv_set_bool(cv, has_extra,  FC_TOP_K_MASK + 2);
+    }
+
+    res = lm_ggml_metal_library_get_pipeline(lib, name);
+    if (!res.pipeline) {
+        res = lm_ggml_metal_library_compile_pipeline(lib, base, name, cv);
+    }
+
+    lm_ggml_metal_cv_free(cv);
+
+    return res;
+}
+
 lm_ggml_metal_pipeline_with_params lm_ggml_metal_library_get_pipeline_dsv4_hc(lm_ggml_metal_library_t lib, const lm_ggml_tensor * op) {
     char name[256];
     const char * base = nullptr;
@@ -1062,7 +1103,6 @@ lm_ggml_metal_pipeline_with_params lm_ggml_metal_library_get_pipeline_mul_mv(lm_
             {
                 nsg = N_SG_MXFP4;
                 nr0 = N_R0_MXFP4;
-                smem = 32*sizeof(float);
             } break;
         case LM_GGML_TYPE_Q2_K:
             {
@@ -1358,7 +1398,6 @@ lm_ggml_metal_pipeline_with_params lm_ggml_metal_library_get_pipeline_mul_mv_id(
             {
                 nsg = N_SG_MXFP4;
                 nr0 = N_R0_MXFP4;
-                smem = 32*sizeof(float);
             } break;
         case LM_GGML_TYPE_Q2_K:
             {
@@ -1699,12 +1738,13 @@ lm_ggml_metal_pipeline_with_params lm_ggml_metal_library_get_pipeline_top_k_merg
 }
 
 lm_ggml_metal_pipeline_with_params lm_ggml_metal_library_get_pipeline_topk_moe(
-        lm_ggml_metal_library_t lib, int32_t n_expert, int32_t top_k, bool with_norm) {
+        lm_ggml_metal_library_t lib, int32_t n_expert, int32_t top_k, bool with_norm, int32_t gating, bool pbias) {
     char base[256];
     char name[256];
 
     snprintf(base, 256, "kernel_topk_moe_f32");
-    snprintf(name, 256, "%s_n_expert=%d_top_k=%d_with_norm=%d", base, n_expert, top_k, with_norm ? 1 : 0);
+    snprintf(name, 256, "%s_n_expert=%d_top_k=%d_with_norm=%d_gating=%d_pbias=%d",
+            base, n_expert, top_k, with_norm ? 1 : 0, gating, pbias ? 1 : 0);
 
     lm_ggml_metal_pipeline_with_params res = lm_ggml_metal_library_get_pipeline(lib, name);
     if (!res.pipeline) {
@@ -1712,6 +1752,8 @@ lm_ggml_metal_pipeline_with_params lm_ggml_metal_library_get_pipeline_topk_moe(
         lm_ggml_metal_cv_set_bool (cv, with_norm, FC_TOPK_MOE + 0);
         lm_ggml_metal_cv_set_int32(cv, n_expert,  FC_TOPK_MOE + 1);
         lm_ggml_metal_cv_set_int32(cv, top_k,     FC_TOPK_MOE + 2);
+        lm_ggml_metal_cv_set_int32(cv, gating,    FC_TOPK_MOE + 3);
+        lm_ggml_metal_cv_set_bool (cv, pbias,     FC_TOPK_MOE + 4);
 
         res = lm_ggml_metal_library_compile_pipeline(lib, base, name, cv);
 
@@ -1948,6 +1990,23 @@ lm_ggml_metal_pipeline_with_params lm_ggml_metal_library_get_pipeline_flash_attn
     return res;
 }
 
+lm_ggml_metal_pipeline_with_params lm_ggml_metal_library_get_pipeline_flash_attn_ext_rows(
+        lm_ggml_metal_library_t lib,
+        const lm_ggml_tensor * op) {
+    assert(op->op == LM_GGML_OP_FLASH_ATTN_EXT);
+
+    const char * base = "kernel_flash_attn_ext_rows";
+
+    lm_ggml_metal_pipeline_with_params res = lm_ggml_metal_library_get_pipeline(lib, base);
+    if (!res.pipeline) {
+        res = lm_ggml_metal_library_compile_pipeline(lib, base, base, nullptr);
+    }
+
+    LM_GGML_UNUSED(op);
+
+    return res;
+}
+
 lm_ggml_metal_pipeline_with_params lm_ggml_metal_library_get_pipeline_flash_attn_ext_vec_idx(
         lm_ggml_metal_library_t lib,
         const lm_ggml_tensor * op) {
@@ -1977,6 +2036,7 @@ lm_ggml_metal_pipeline_with_params lm_ggml_metal_library_get_pipeline_flash_attn
         bool    has_scap,
         bool    has_kvpad,
         bool    has_sparse,
+        bool    has_rows,
         int32_t nqpsg,
         int32_t ne,
         int32_t nsg,
@@ -2006,7 +2066,7 @@ lm_ggml_metal_pipeline_with_params lm_ggml_metal_library_get_pipeline_flash_attn
             dv,
             qne_suffix);
 
-    snprintf(name, 256, "%s_mask=%d_sink=%d_bias=%d_scap=%d_kvpad=%d_sparse=%d_ns10=%d_ns20=%d_nsg=%d_nwg=%d",
+    snprintf(name, 256, "%s_mask=%d_sink=%d_bias=%d_scap=%d_kvpad=%d_sparse=%d_rows=%d_ns10=%d_ns20=%d_nsg=%d_nwg=%d",
             base,
             has_mask,
             has_sinks,
@@ -2014,6 +2074,7 @@ lm_ggml_metal_pipeline_with_params lm_ggml_metal_library_get_pipeline_flash_attn
             has_scap,
             has_kvpad,
             has_sparse,
+            has_rows,
             ns10,
             ns20,
             nsg, nwg);
@@ -2028,6 +2089,7 @@ lm_ggml_metal_pipeline_with_params lm_ggml_metal_library_get_pipeline_flash_attn
         lm_ggml_metal_cv_set_bool(cv, has_scap,  FC_FLASH_ATTN_EXT_VEC + 3);
         lm_ggml_metal_cv_set_bool(cv, has_kvpad,  FC_FLASH_ATTN_EXT_VEC + 4);
         lm_ggml_metal_cv_set_bool(cv, has_sparse, FC_FLASH_ATTN_EXT_VEC + 5);
+        lm_ggml_metal_cv_set_bool(cv, has_rows,   FC_FLASH_ATTN_EXT_VEC + 6);
 
         lm_ggml_metal_cv_set_int32(cv, ns10, FC_FLASH_ATTN_EXT_VEC + 20);
         lm_ggml_metal_cv_set_int32(cv, ns20, FC_FLASH_ATTN_EXT_VEC + 21);
@@ -2179,17 +2241,34 @@ lm_ggml_metal_pipeline_with_params lm_ggml_metal_library_get_pipeline_l2_norm(lm
 lm_ggml_metal_pipeline_with_params lm_ggml_metal_library_get_pipeline_group_norm(lm_ggml_metal_library_t lib, const lm_ggml_tensor * op) {
     assert(op->op == LM_GGML_OP_GROUP_NORM);
 
-    LM_GGML_ASSERT(lm_ggml_is_contiguous(op->src[0]));
+    LM_GGML_ASSERT(lm_ggml_is_contiguous_rows(op->src[0]));
 
     char base[256];
     char name[256];
 
     snprintf(base, 256, "kernel_group_norm_f32");
-    snprintf(name, 256, "%s", base);
+
+    const lm_ggml_tensor * src0 = op->src[0];
+
+    const bool flat = src0->nb[1] == src0->ne[0]*src0->nb[0] &&
+                      src0->nb[2] == src0->nb[1]*src0->ne[1] &&
+                      op->nb[1]   == op->ne[0] *op->nb[0]    &&
+                      op->nb[2]   == op->nb[1] *op->ne[1];
+
+    if (flat) {
+        snprintf(name, 256, "%s", base);
+    } else {
+        snprintf(name, 256, "%s_strided", base);
+    }
 
     lm_ggml_metal_pipeline_with_params res = lm_ggml_metal_library_get_pipeline(lib, name);
     if (!res.pipeline) {
-        res = lm_ggml_metal_library_compile_pipeline(lib, base, name, nullptr);
+        lm_ggml_metal_cv_t cv = lm_ggml_metal_cv_init();
+        lm_ggml_metal_cv_set_bool(cv, flat, FC_GROUP_NORM + 0);
+
+        res = lm_ggml_metal_library_compile_pipeline(lib, base, name, cv);
+
+        lm_ggml_metal_cv_free(cv);
     }
 
     res.smem = 32*sizeof(float);

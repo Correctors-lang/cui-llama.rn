@@ -68,6 +68,22 @@ static void lm_ggml_backend_metal_buffer_shared_get_tensor(lm_ggml_backend_buffe
     lm_ggml_metal_buffer_get_tensor(ctx, tensor, data, offset, size);
 }
 
+static void lm_ggml_backend_metal_buffer_shared_set_tensor_n(lm_ggml_backend_buffer_t buffer, struct lm_ggml_tensor * const * tensors, const void * const * data, const size_t * offsets, const size_t * sizes, size_t n_tensors) {
+    lm_ggml_metal_buffer_t ctx = (lm_ggml_metal_buffer_t)buffer->context;
+
+    LM_GGML_ASSERT(lm_ggml_metal_buffer_is_shared(ctx));
+
+    lm_ggml_metal_buffer_set_tensor_n(ctx, tensors, data, offsets, sizes, n_tensors);
+}
+
+static void lm_ggml_backend_metal_buffer_shared_get_tensor_n(lm_ggml_backend_buffer_t buffer, const struct lm_ggml_tensor * const * tensors, void * const * data, const size_t * offsets, const size_t * sizes, size_t n_tensors) {
+    lm_ggml_metal_buffer_t ctx = (lm_ggml_metal_buffer_t)buffer->context;
+
+    LM_GGML_ASSERT(lm_ggml_metal_buffer_is_shared(ctx));
+
+    lm_ggml_metal_buffer_get_tensor_n(ctx, tensors, data, offsets, sizes, n_tensors);
+}
+
 static bool lm_ggml_backend_metal_buffer_shared_cpy_tensor(lm_ggml_backend_buffer_t buffer, const lm_ggml_tensor * src, lm_ggml_tensor * dst) {
     lm_ggml_metal_buffer_t ctx = (lm_ggml_metal_buffer_t)buffer->context;
 
@@ -78,6 +94,20 @@ static bool lm_ggml_backend_metal_buffer_shared_cpy_tensor(lm_ggml_backend_buffe
     }
 
     return lm_ggml_metal_buffer_cpy_tensor(ctx, src, dst);
+}
+
+static bool lm_ggml_backend_metal_buffer_shared_cpy_tensor_n(lm_ggml_backend_buffer_t buffer, const struct lm_ggml_tensor * const * srcs, struct lm_ggml_tensor * const * dsts, size_t n_tensors) {
+    lm_ggml_metal_buffer_t ctx = (lm_ggml_metal_buffer_t)buffer->context;
+
+    LM_GGML_ASSERT(lm_ggml_metal_buffer_is_shared(ctx));
+
+    for (size_t i = 0; i < n_tensors; ++i) {
+        if (!lm_ggml_backend_buffer_is_metal(srcs[i]->buffer)) {
+            return false;
+        }
+    }
+
+    return lm_ggml_metal_buffer_cpy_tensor_n(ctx, srcs, dsts, n_tensors);
 }
 
 static void lm_ggml_backend_metal_buffer_shared_clear(lm_ggml_backend_buffer_t buffer, uint8_t value) {
@@ -100,6 +130,9 @@ static lm_ggml_backend_buffer_i lm_ggml_backend_metal_buffer_shared_i = {
     /* .cpy_tensor    = */ lm_ggml_backend_metal_buffer_shared_cpy_tensor,
     /* .clear         = */ lm_ggml_backend_metal_buffer_shared_clear,
     /* .reset         = */ NULL,
+    /* .set_tensor_n  = */ lm_ggml_backend_metal_buffer_shared_set_tensor_n,
+    /* .get_tensor_n  = */ lm_ggml_backend_metal_buffer_shared_get_tensor_n,
+    /* .cpy_tensor_n  = */ lm_ggml_backend_metal_buffer_shared_cpy_tensor_n,
 };
 
 // private buffer
@@ -144,6 +177,22 @@ static void lm_ggml_backend_metal_buffer_private_get_tensor(lm_ggml_backend_buff
     lm_ggml_metal_buffer_get_tensor(ctx, tensor, data, offset, size);
 }
 
+static void lm_ggml_backend_metal_buffer_private_set_tensor_n(lm_ggml_backend_buffer_t buffer, struct lm_ggml_tensor * const * tensors, const void * const * data, const size_t * offsets, const size_t * sizes, size_t n_tensors) {
+    lm_ggml_metal_buffer_t ctx = (lm_ggml_metal_buffer_t)buffer->context;
+
+    LM_GGML_ASSERT(!lm_ggml_metal_buffer_is_shared(ctx));
+
+    lm_ggml_metal_buffer_set_tensor_n(ctx, tensors, data, offsets, sizes, n_tensors);
+}
+
+static void lm_ggml_backend_metal_buffer_private_get_tensor_n(lm_ggml_backend_buffer_t buffer, const struct lm_ggml_tensor * const * tensors, void * const * data, const size_t * offsets, const size_t * sizes, size_t n_tensors) {
+    lm_ggml_metal_buffer_t ctx = (lm_ggml_metal_buffer_t)buffer->context;
+
+    LM_GGML_ASSERT(!lm_ggml_metal_buffer_is_shared(ctx));
+
+    lm_ggml_metal_buffer_get_tensor_n(ctx, tensors, data, offsets, sizes, n_tensors);
+}
+
 static bool lm_ggml_backend_metal_buffer_private_cpy_tensor(lm_ggml_backend_buffer_t buffer, const lm_ggml_tensor * src, lm_ggml_tensor * dst) {
     lm_ggml_metal_buffer_t ctx = (lm_ggml_metal_buffer_t)buffer->context;
 
@@ -154,6 +203,20 @@ static bool lm_ggml_backend_metal_buffer_private_cpy_tensor(lm_ggml_backend_buff
     }
 
     return lm_ggml_metal_buffer_cpy_tensor(ctx, src, dst);
+}
+
+static bool lm_ggml_backend_metal_buffer_private_cpy_tensor_n(lm_ggml_backend_buffer_t buffer, const struct lm_ggml_tensor * const * srcs, struct lm_ggml_tensor * const * dsts, size_t n_tensors) {
+    lm_ggml_metal_buffer_t ctx = (lm_ggml_metal_buffer_t)buffer->context;
+
+    LM_GGML_ASSERT(!lm_ggml_metal_buffer_is_shared(ctx));
+
+    for (size_t i = 0; i < n_tensors; ++i) {
+        if (!lm_ggml_backend_buffer_is_metal(srcs[i]->buffer)) {
+            return false;
+        }
+    }
+
+    return lm_ggml_metal_buffer_cpy_tensor_n(ctx, srcs, dsts, n_tensors);
 }
 
 static void lm_ggml_backend_metal_buffer_private_clear(lm_ggml_backend_buffer_t buffer, uint8_t value) {
@@ -176,6 +239,9 @@ static lm_ggml_backend_buffer_i lm_ggml_backend_metal_buffer_private_i = {
     /* .cpy_tensor    = */ lm_ggml_backend_metal_buffer_private_cpy_tensor,
     /* .clear         = */ lm_ggml_backend_metal_buffer_private_clear,
     /* .reset         = */ NULL,
+    /* .set_tensor_n  = */ lm_ggml_backend_metal_buffer_private_set_tensor_n,
+    /* .get_tensor_n  = */ lm_ggml_backend_metal_buffer_private_get_tensor_n,
+    /* .cpy_tensor_n  = */ lm_ggml_backend_metal_buffer_private_cpy_tensor_n,
 };
 
 static bool lm_ggml_backend_buffer_is_metal(lm_ggml_backend_buffer_t buffer) {
@@ -234,6 +300,7 @@ static size_t lm_ggml_backend_metal_buffer_type_get_alloc_size(lm_ggml_backend_b
                 res += lm_ggml_metal_op_flash_attn_ext_extra_tmp(tensor);
                 res += lm_ggml_metal_op_flash_attn_ext_extra_kv_f16(tensor);
                 res += lm_ggml_metal_op_flash_attn_ext_extra_idx(tensor);
+                res += lm_ggml_metal_op_flash_attn_ext_extra_rows(tensor);
             } break;
         case LM_GGML_OP_CUMSUM:
         case LM_GGML_OP_ARGSORT:

@@ -575,21 +575,22 @@ void lm_ggml_backend_load_all_from_path(const char * dir_path) {
     bool silent = false;
 #endif
 
-    lm_ggml_backend_load_best("blas", silent, dir_path);
-    lm_ggml_backend_load_best("zendnn", silent, dir_path);
-    lm_ggml_backend_load_best("cann", silent, dir_path);
-    lm_ggml_backend_load_best("cuda", silent, dir_path);
-    lm_ggml_backend_load_best("hip", silent, dir_path);
-    lm_ggml_backend_load_best("metal", silent, dir_path);
-    lm_ggml_backend_load_best("rpc", silent, dir_path);
-    lm_ggml_backend_load_best("sycl", silent, dir_path);
-    lm_ggml_backend_load_best("vulkan", silent, dir_path);
-    lm_ggml_backend_load_best("virtgpu", silent, dir_path);
-    lm_ggml_backend_load_best("opencl", silent, dir_path);
-    lm_ggml_backend_load_best("hexagon", silent, dir_path);
-    lm_ggml_backend_load_best("musa", silent, dir_path);
+    lm_ggml_backend_load_best("blas",     silent, dir_path);
+    lm_ggml_backend_load_best("zendnn",   silent, dir_path);  // AMD ZenDNN backend
+    lm_ggml_backend_load_best("zdnn",     silent, dir_path);  // IBM zDNN backend
+    lm_ggml_backend_load_best("cann",     silent, dir_path);
+    lm_ggml_backend_load_best("cuda",     silent, dir_path);
+    lm_ggml_backend_load_best("hip",      silent, dir_path);
+    lm_ggml_backend_load_best("metal",    silent, dir_path);
+    lm_ggml_backend_load_best("rpc",      silent, dir_path);
+    lm_ggml_backend_load_best("sycl",     silent, dir_path);
+    lm_ggml_backend_load_best("vulkan",   silent, dir_path);
+    lm_ggml_backend_load_best("virtgpu",  silent, dir_path);
+    lm_ggml_backend_load_best("opencl",   silent, dir_path);
+    lm_ggml_backend_load_best("hexagon",  silent, dir_path);
+    lm_ggml_backend_load_best("musa",     silent, dir_path);
     lm_ggml_backend_load_best("openvino", silent, dir_path);
-    lm_ggml_backend_load_best("cpu", silent, dir_path);
+    lm_ggml_backend_load_best("cpu",      silent, dir_path);
     // check the environment variable LM_GGML_BACKEND_PATH to load an out-of-tree backend
     const char * backend_path = std::getenv("LM_GGML_BACKEND_PATH");
     if (backend_path) {

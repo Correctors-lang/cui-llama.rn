@@ -1,2 +1,2 @@
-export const BUILD_NUMBER = '11880'
-export const BUILD_COMMIT = '7790a92'
+export const BUILD_NUMBER = '12359'
+export const BUILD_COMMIT = 'b1b770d'

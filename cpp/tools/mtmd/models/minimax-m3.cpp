@@ -1,6 +1,6 @@
 #include "models.h"
 
-lm_ggml_tensor * clip_graph_minimax_m3::apply_rope(
+lm_ggml_tensor * mtmd_graph_minimax_m3::apply_rope(
         lm_ggml_tensor * x, lm_ggml_tensor * pos_h, lm_ggml_tensor * pos_w) {
     const int dh  = (int) x->ne[0];
     const int axd = 2 * ((2 * (dh / 2) / 3) / 2);
@@ -20,7 +20,7 @@ lm_ggml_tensor * clip_graph_minimax_m3::apply_rope(
     return x;
 }
 
-lm_ggml_cgraph * clip_graph_minimax_m3::build() {
+lm_ggml_cgraph * mtmd_graph_minimax_m3::build() {
     LM_GGML_ASSERT(model.patch_bias     == nullptr);
     LM_GGML_ASSERT(model.class_embedding == nullptr);
     LM_GGML_ASSERT(model.patch_embeddings_0 && model.patch_embeddings_1);
@@ -54,7 +54,7 @@ lm_ggml_cgraph * clip_graph_minimax_m3::build() {
 
     lm_ggml_tensor * inpL = build_vit(
         inp, n_pos, NORM_TYPE_NORMAL, FFN_GELU_ERF, nullptr,
-        [&](lm_ggml_tensor * c, const clip_layer &) {
+        [&](lm_ggml_tensor * c, const mtmd_layer &) {
             return apply_rope(c, pos_h, pos_w);
         });
 

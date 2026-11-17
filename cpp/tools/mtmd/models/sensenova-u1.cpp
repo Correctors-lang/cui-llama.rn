@@ -1,6 +1,6 @@
 #include "models.h"
 
-lm_ggml_cgraph * clip_graph_sensenova_u1::build() {
+lm_ggml_cgraph * mtmd_graph_sensenova_u1::build() {
     LM_GGML_ASSERT(model.patch_embeddings_0 != nullptr);
     LM_GGML_ASSERT(model.patch_bias != nullptr);
     LM_GGML_ASSERT(model.mm_0_w != nullptr);

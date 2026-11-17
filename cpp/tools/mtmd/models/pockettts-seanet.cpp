@@ -11,7 +11,7 @@ static int64_t div_ceil(int64_t a, int64_t b) {
 
 // x: [T, IC], w: [K, IC, OC] -> [T / stride, OC]
 // the convs are causal, so the whole K - stride padding goes on the left
-lm_ggml_tensor * clip_graph_pockettts_seanet::conv1d(lm_ggml_tensor * x, lm_ggml_tensor * w, lm_ggml_tensor * b, int stride, int dilation,
+lm_ggml_tensor * mtmd_graph_pockettts_seanet::conv1d(lm_ggml_tensor * x, lm_ggml_tensor * w, lm_ggml_tensor * b, int stride, int dilation,
                                                   bool pad_replicate, const std::string & state_name) const {
     const int64_t k_size  = (w->ne[0] - 1) * dilation + 1;
     const int64_t p_total = k_size - stride;
@@ -48,7 +48,7 @@ lm_ggml_tensor * clip_graph_pockettts_seanet::conv1d(lm_ggml_tensor * x, lm_ggml
 
 // x: [T, IC], w: [K, OC/groups, IC] -> [T * stride, OC]
 // the K - stride overlap tail belongs to the next call: added to its head when streaming, else dropped
-lm_ggml_tensor * clip_graph_pockettts_seanet::conv_transpose1d(lm_ggml_tensor * x, lm_ggml_tensor * w, lm_ggml_tensor * b, int stride,
+lm_ggml_tensor * mtmd_graph_pockettts_seanet::conv_transpose1d(lm_ggml_tensor * x, lm_ggml_tensor * w, lm_ggml_tensor * b, int stride,
                                                             const std::string & state_name) const {
     const int64_t K         = w->ne[0];
     const int64_t T         = x->ne[0];
@@ -99,7 +99,7 @@ lm_ggml_tensor * clip_graph_pockettts_seanet::conv_transpose1d(lm_ggml_tensor * 
     return out;
 }
 
-lm_ggml_tensor * clip_graph_pockettts_seanet::res_unit(lm_ggml_tensor * x, const clip_seanet::stage & stage, int dilation,
+lm_ggml_tensor * mtmd_graph_pockettts_seanet::res_unit(lm_ggml_tensor * x, const mtmd_seanet::stage & stage, int dilation,
                                                     const std::string & state_prefix) const {
     lm_ggml_tensor * h = lm_ggml_elu(ctx0, x);
     h = conv1d(h, stage.res_conv1_w, stage.res_conv1_b, 1, dilation, false, state_prefix);
@@ -109,7 +109,7 @@ lm_ggml_tensor * clip_graph_pockettts_seanet::res_unit(lm_ggml_tensor * x, const
     return lm_ggml_add(ctx0, x, h);
 }
 
-lm_ggml_tensor * clip_graph_pockettts_seanet::encode(lm_ggml_tensor * x) const {
+lm_ggml_tensor * mtmd_graph_pockettts_seanet::encode(lm_ggml_tensor * x) const {
     const auto & seanet = model.seanet;
 
     lm_ggml_tensor * cur = conv1d(x, seanet.conv_in_w, seanet.conv_in_b, 1, 1);
@@ -132,7 +132,7 @@ lm_ggml_tensor * clip_graph_pockettts_seanet::encode(lm_ggml_tensor * x) const {
     return cur;
 }
 
-lm_ggml_tensor * clip_graph_pockettts_seanet::decode(lm_ggml_tensor * x) const {
+lm_ggml_tensor * mtmd_graph_pockettts_seanet::decode(lm_ggml_tensor * x) const {
     const auto & seanet = model.seanet;
     const bool   stream = !state_in.empty();
 

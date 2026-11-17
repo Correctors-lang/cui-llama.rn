@@ -9,13 +9,13 @@
 //
 // there is no codebook anywhere, "codes" in the mtmd API are continuous features here
 
-lm_ggml_tensor * clip_graph_pockettts_gen::modulate(lm_ggml_tensor * x, lm_ggml_tensor * shift, lm_ggml_tensor * scale) const {
+lm_ggml_tensor * mtmd_graph_pockettts_gen::modulate(lm_ggml_tensor * x, lm_ggml_tensor * shift, lm_ggml_tensor * scale) const {
     lm_ggml_tensor * cur = lm_ggml_mul(ctx0, x, lm_ggml_scale_bias(ctx0, scale, 1.0f, 1.0f));
     return lm_ggml_add(ctx0, cur, shift);
 }
 
 // see TimestepEmbedder in the reference
-lm_ggml_tensor * clip_graph_pockettts_gen::time_embed(const clip_flow_net::time_embd & te, float t) const {
+lm_ggml_tensor * mtmd_graph_pockettts_gen::time_embed(const mtmd_flow_net::time_embd & te, float t) const {
     // t is a graph-build constant, so the cos/sin table can be folded into a scaled copy
     lm_ggml_tensor * args = lm_ggml_scale(ctx0, te.freqs, t);
     lm_ggml_tensor * emb  = lm_ggml_concat(ctx0, lm_ggml_cos(ctx0, args), lm_ggml_sin(ctx0, args), 0);
@@ -42,7 +42,7 @@ lm_ggml_tensor * clip_graph_pockettts_gen::time_embed(const clip_flow_net::time_
 }
 
 // one velocity evaluation: v(cond, s, t, x)
-lm_ggml_tensor * clip_graph_pockettts_gen::flow_forward(lm_ggml_tensor * cond, lm_ggml_tensor * x, float s, float t) const {
+lm_ggml_tensor * mtmd_graph_pockettts_gen::flow_forward(lm_ggml_tensor * cond, lm_ggml_tensor * x, float s, float t) const {
     const auto & flow = model.flow;
 
     lm_ggml_tensor * cur = build_mm(flow.input_proj_w, x);
@@ -99,7 +99,7 @@ lm_ggml_tensor * clip_graph_pockettts_gen::flow_forward(lm_ggml_tensor * cond, l
 
 // state carried between GEN_WAV calls: rope offset, per-layer KV window, conv left context
 // and the transposed-conv overlap tails
-std::vector<c2w_state_slot> list_pockettts_state_slots(const clip_hparams & hparams, const clip_model & model) {
+std::vector<c2w_state_slot> list_pockettts_state_slots(const mtmd_hparams & hparams, const mtmd_model & model) {
     std::vector<c2w_state_slot> slots;
     if (model.gen_upsample_w == nullptr) {
         return slots; // not a pocket-tts decoder
@@ -136,8 +136,8 @@ std::vector<c2w_state_slot> list_pockettts_state_slots(const clip_hparams & hpar
     return slots;
 }
 
-lm_ggml_cgraph * clip_graph_pockettts_gen::build() {
-    if (gen_process == CLIP_GEN_PROCESS_GEN_CODE) {
+lm_ggml_cgraph * mtmd_graph_pockettts_gen::build() {
+    if (gen_process == MTMD_SUBCTX_GEN_PROCESS_GEN_CODE) {
         // the backbone hidden state arrives as the single batch entry
         lm_ggml_tensor * h_state = build_inp_raw(1);
         h_state = lm_ggml_reshape_2d(ctx0, h_state, n_mmproj_embd, 1);
@@ -188,7 +188,7 @@ lm_ggml_cgraph * clip_graph_pockettts_gen::build() {
     cur = build_mm(model.gen_quant_out_w, cur);
     cb(cur, "quant_out", -1);
 
-    clip_graph_pockettts_seanet seanet(*this);
+    mtmd_graph_pockettts_seanet seanet(*this);
     for (const auto & slot : list_pockettts_state_slots(hparams, model)) {
         lm_ggml_tensor * t = lm_ggml_new_tensor_2d(ctx0, LM_GGML_TYPE_F32, slot.ne0, slot.ne1);
         lm_ggml_set_name(t, ("state_in_" + slot.name).c_str());
@@ -225,7 +225,7 @@ lm_ggml_cgraph * clip_graph_pockettts_gen::build() {
     keep = lm_ggml_mul(ctx0, keep,
         lm_ggml_step(ctx0, lm_ggml_scale_bias(ctx0, lm_ggml_add(ctx0, pos_k, base), 1.0f, 0.5f - (float) prefix)));
     lm_ggml_tensor * kq_mask = lm_ggml_reshape_4d(ctx0, lm_ggml_log(ctx0, keep), n_kv, n_pos, 1, 1);
-    if (flash_attn_type == CLIP_FLASH_ATTN_TYPE_ENABLED) {
+    if (flash_attn_type == MTMD_FLASH_ATTN_TYPE_ENABLED) {
         kq_mask = lm_ggml_cast(ctx0, kq_mask, LM_GGML_TYPE_F16);
     }
 

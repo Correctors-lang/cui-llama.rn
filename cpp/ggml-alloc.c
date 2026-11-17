@@ -23,11 +23,8 @@ bool lm_ggml_op_can_inplace(enum lm_ggml_op op) {
     switch (op) {
         case LM_GGML_OP_FILL:
         case LM_GGML_OP_SCALE:
-        case LM_GGML_OP_DIAG_MASK_ZERO:
-        case LM_GGML_OP_DIAG_MASK_INF:
         case LM_GGML_OP_ADD:
         case LM_GGML_OP_ADD_ID:
-        case LM_GGML_OP_ADD1:
         case LM_GGML_OP_SUB:
         case LM_GGML_OP_MUL:
         case LM_GGML_OP_DIV:

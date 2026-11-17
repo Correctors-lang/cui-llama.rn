@@ -1,6 +1,6 @@
 #include "models.h"
 
-lm_ggml_cgraph * clip_graph_qwen3vl::build() {
+lm_ggml_cgraph * mtmd_graph_qwen3vl::build() {
     LM_GGML_ASSERT(model.patch_bias != nullptr);
     LM_GGML_ASSERT(model.position_embeddings != nullptr);
     LM_GGML_ASSERT(model.class_embedding == nullptr);

@@ -79,12 +79,12 @@ uint64_t lm_ggml_graph_next_uid(void) {
 
 // Needed for lm_ggml_fp32_to_bf16_row()
 #if defined(__AVX512BF16__)
-#if defined(_MSC_VER)
+#if defined(_MSC_VER) && !defined(__clang__)
 #define m512i(p) p
 #else
 #include <immintrin.h>
 #define m512i(p) (__m512i)(p)
-#endif // defined(_MSC_VER)
+#endif // defined(_MSC_VER) && !defined(__clang__)
 #endif // defined(__AVX512BF16__)
 
 #if defined(__linux__) || \
@@ -365,7 +365,8 @@ void * lm_ggml_aligned_malloc(size_t size) {
     void * aligned_memory = NULL;
   #ifdef LM_GGML_USE_CPU_HBM
     int result = hbw_posix_memalign(&aligned_memory, alignment, size);
-  #elif TARGET_OS_OSX && !defined(LM_GGML_TSAN_ENABLED)
+  #elif defined(__APPLE__) && !defined(LM_GGML_TSAN_ENABLED)
+    // libmalloc can keep freed pages in the process footprint, vm_deallocate returns them at once
     LM_GGML_UNUSED(alignment);
     kern_return_t alloc_status = vm_allocate((vm_map_t) mach_task_self(), (vm_address_t *) &aligned_memory, size, VM_FLAGS_ANYWHERE);
     int result = EFAULT;
@@ -412,7 +413,7 @@ void lm_ggml_aligned_free(void * ptr, size_t size) {
     if (ptr != NULL) {
         hbw_free(ptr);
     }
-#elif TARGET_OS_OSX && !defined(LM_GGML_TSAN_ENABLED)
+#elif defined(__APPLE__) && !defined(LM_GGML_TSAN_ENABLED)
     if (ptr != NULL) {
         vm_deallocate((vm_map_t)mach_task_self(), (vm_address_t)ptr, size);
     }
@@ -492,27 +493,25 @@ void lm_ggml_fp16_to_fp32_row(const lm_ggml_fp16_t * x, float * y, int64_t n) {
 }
 
 void lm_ggml_fp32_to_fp16_row(const float * x, lm_ggml_fp16_t * y, int64_t n) {
-    int i = 0;
-    for (; i < n; ++i) {
+    for (int64_t i = 0; i < n; i++) {
         y[i] = LM_GGML_FP32_TO_FP16(x[i]);
     }
 }
 
 void lm_ggml_bf16_to_fp32_row(const lm_ggml_bf16_t * x, float * y, int64_t n) {
-    int i = 0;
-    for (; i < n; ++i) {
+    for (int64_t i = 0; i < n; i++) {
         y[i] = LM_GGML_BF16_TO_FP32(x[i]);
     }
 }
 
 void lm_ggml_fp32_to_bf16_row_ref(const float * x, lm_ggml_bf16_t * y, int64_t n) {
-    for (int i = 0; i < n; i++) {
+    for (int64_t i = 0; i < n; i++) {
         y[i] = lm_ggml_compute_fp32_to_bf16(x[i]);
     }
 }
 
 void lm_ggml_fp32_to_bf16_row(const float * x, lm_ggml_bf16_t * y, int64_t n) {
-  int i = 0;
+    int64_t i = 0;
 #if defined(__AVX512BF16__)
   // subnormals are flushed to zero on this platform
   for (; i + 32 <= n; i += 32) {
@@ -743,13 +742,13 @@ static const struct lm_ggml_type_traits type_traits[LM_GGML_TYPE_COUNT] = {
         .from_float_ref           = (lm_ggml_from_float_t) quantize_row_q4_1_ref,
     },
     [4] = { // LM_GGML_TYPE_Q4_2
-        .type_name                = "DEPRECATED",
+        .type_name                = "REMOVED",
         .blck_size                = 0,
         .type_size                = 0,
         .is_quantized             = false,
     },
     [5] = { // LM_GGML_TYPE_Q4_3
-        .type_name                = "DEPRECATED",
+        .type_name                = "REMOVED",
         .blck_size                = 0,
         .type_size                = 0,
         .is_quantized             = false,
@@ -800,6 +799,14 @@ static const struct lm_ggml_type_traits type_traits[LM_GGML_TYPE_COUNT] = {
         .is_quantized             = true,
         .to_float                 = (lm_ggml_to_float_t) dequantize_row_nvfp4,
         .from_float_ref           = (lm_ggml_from_float_t)quantize_row_nvfp4_ref,
+    },
+    [LM_GGML_TYPE_F8_E4M3] = {
+        .type_name                = "f8_e4m3",
+        .blck_size                = 1,
+        .type_size                = sizeof(lm_ggml_fp8_e4m3_t),
+        .is_quantized             = false,
+        .to_float                 = (lm_ggml_to_float_t) dequantize_row_f8_e4m3,
+        .from_float_ref           = (lm_ggml_from_float_t) quantize_row_f8_e4m3_ref,
     },
     [LM_GGML_TYPE_Q2_K] = {
         .type_name                = "q2_K",
@@ -1030,7 +1037,6 @@ static const char * LM_GGML_OP_NAME[LM_GGML_OP_COUNT] = {
     "DUP",
     "ADD",
     "ADD_ID",
-    "ADD1",
     "ACC",
     "SUB",
     "MUL",
@@ -1072,8 +1078,6 @@ static const char * LM_GGML_OP_NAME[LM_GGML_OP_COUNT] = {
     "GET_ROWS_BACK",
     "SET_ROWS",
     "DIAG",
-    "DIAG_MASK_INF",
-    "DIAG_MASK_ZERO",
     "SOFT_MAX",
     "SOFT_MAX_BACK",
     "ROPE",
@@ -1138,7 +1142,7 @@ static const char * LM_GGML_OP_NAME[LM_GGML_OP_COUNT] = {
     "GLU",
 };
 
-static_assert(LM_GGML_OP_COUNT == 102, "LM_GGML_OP_COUNT != 102");
+static_assert(LM_GGML_OP_COUNT == 99, "LM_GGML_OP_COUNT != 99");
 
 static const char * LM_GGML_OP_SYMBOL[LM_GGML_OP_COUNT] = {
     "none",
@@ -1146,7 +1150,6 @@ static const char * LM_GGML_OP_SYMBOL[LM_GGML_OP_COUNT] = {
     "x",
     "x+y",
     "x[i]+y",
-    "x+y",
     "view(x,nb,offset)+=y->x",
     "x-y",
     "x*y",
@@ -1188,8 +1191,6 @@ static const char * LM_GGML_OP_SYMBOL[LM_GGML_OP_COUNT] = {
     "get_rows_back(x)",
     "set_rows(x)",
     "diag(x)",
-    "diag_mask_inf(x)",
-    "diag_mask_zero(x)",
     "soft_max(x)",
     "soft_max_back(x)",
     "rope(x)",
@@ -1254,7 +1255,7 @@ static const char * LM_GGML_OP_SYMBOL[LM_GGML_OP_COUNT] = {
     "glu(x)",
 };
 
-static_assert(LM_GGML_OP_COUNT == 102, "LM_GGML_OP_COUNT != 102");
+static_assert(LM_GGML_OP_COUNT == 99, "LM_GGML_OP_COUNT != 99");
 
 static_assert(LM_GGML_OP_POOL_COUNT == 2, "LM_GGML_OP_POOL_COUNT != 2");
 
@@ -1381,12 +1382,6 @@ size_t lm_ggml_row_size(enum lm_ggml_type type, int64_t ne) {
     return lm_ggml_type_size(type)*ne/lm_ggml_blck_size(type);
 }
 
-double lm_ggml_type_sizef(enum lm_ggml_type type) {
-    assert(type >= 0);
-    assert(type < LM_GGML_TYPE_COUNT);
-    return ((double)(type_traits[type].type_size))/type_traits[type].blck_size;
-}
-
 const char * lm_ggml_type_name(enum lm_ggml_type type) {
     assert(type >= 0);
     assert(type < LM_GGML_TYPE_COUNT);
@@ -1478,6 +1473,7 @@ enum lm_ggml_type lm_ggml_ftype_to_lm_ggml_type(enum lm_ggml_ftype ftype) {
         case LM_GGML_FTYPE_MOSTLY_Q8_0:          wtype = LM_GGML_TYPE_Q8_0;  break;
         case LM_GGML_FTYPE_MOSTLY_MXFP4:         wtype = LM_GGML_TYPE_MXFP4; break;
         case LM_GGML_FTYPE_MOSTLY_NVFP4:         wtype = LM_GGML_TYPE_NVFP4; break;
+        case LM_GGML_FTYPE_MOSTLY_F8_E4M3:       wtype = LM_GGML_TYPE_F8_E4M3; break;
         case LM_GGML_FTYPE_MOSTLY_Q2_K:          wtype = LM_GGML_TYPE_Q2_K;  break;
         case LM_GGML_FTYPE_MOSTLY_Q3_K:          wtype = LM_GGML_TYPE_Q3_K;  break;
         case LM_GGML_FTYPE_MOSTLY_Q4_K:          wtype = LM_GGML_TYPE_Q4_K;  break;
@@ -1806,6 +1802,7 @@ static struct lm_ggml_tensor * lm_ggml_new_tensor_impl(
         enum   lm_ggml_type      type,
         int                   n_dims,
         const int64_t       * ne,
+        const size_t        * nb,
         struct lm_ggml_tensor  * view_src,
         size_t                view_offs) {
 
@@ -1831,8 +1828,6 @@ static struct lm_ggml_tensor * lm_ggml_new_tensor_impl(
     for (int i = 1; i < n_dims; i++) {
         data_size *= ne[i];
     }
-
-    LM_GGML_ASSERT(view_src == NULL || data_size == 0 || data_size + view_offs <= lm_ggml_nbytes(view_src));
 
     void * data = view_src != NULL ? view_src->data : NULL;
     if (data != NULL) {
@@ -1877,11 +1872,22 @@ static struct lm_ggml_tensor * lm_ggml_new_tensor_impl(
         result->ne[i] = ne[i];
     }
 
-    result->nb[0] = lm_ggml_type_size(type);
-    result->nb[1] = result->nb[0]*(result->ne[0]/lm_ggml_blck_size(type));
-    for (int i = 2; i < LM_GGML_MAX_DIMS; i++) {
-        result->nb[i] = result->nb[i - 1]*result->ne[i - 1];
+    // a view built with strides takes them from the caller, any other tensor is contiguous
+    if (nb != NULL) {
+        for (int i = 0; i < LM_GGML_MAX_DIMS; i++) {
+            result->nb[i] = nb[i];
+        }
+    } else {
+        result->nb[0] = lm_ggml_type_size(type);
+        result->nb[1] = result->nb[0]*(result->ne[0]/lm_ggml_blck_size(type));
+        for (int i = 2; i < LM_GGML_MAX_DIMS; i++) {
+            result->nb[i] = result->nb[i - 1]*result->ne[i - 1];
+        }
     }
+
+    // a view stays inside its source, over the bytes its strides actually reach
+    const size_t view_size = lm_ggml_nbytes(result);
+    LM_GGML_ASSERT(view_src == NULL || view_size == 0 || view_size + view_offs <= lm_ggml_nbytes(view_src));
 
     ctx->n_objects++;
 
@@ -1893,7 +1899,7 @@ struct lm_ggml_tensor * lm_ggml_new_tensor(
         enum   lm_ggml_type      type,
         int                   n_dims,
         const int64_t       * ne) {
-    return lm_ggml_new_tensor_impl(ctx, type, n_dims, ne, NULL, 0);
+    return lm_ggml_new_tensor_impl(ctx, type, n_dims, ne, NULL, NULL, 0);
 }
 
 struct lm_ggml_tensor * lm_ggml_new_tensor_1d(
@@ -2010,12 +2016,8 @@ struct lm_ggml_tensor * lm_ggml_format_name(struct lm_ggml_tensor * tensor, cons
 struct lm_ggml_tensor * lm_ggml_view_tensor(
         struct lm_ggml_context * ctx,
         struct lm_ggml_tensor  * src) {
-    struct lm_ggml_tensor * result = lm_ggml_new_tensor_impl(ctx, src->type, LM_GGML_MAX_DIMS, src->ne, src, 0);
+    struct lm_ggml_tensor * result = lm_ggml_new_tensor_impl(ctx, src->type, LM_GGML_MAX_DIMS, src->ne, src->nb, src, 0);
     lm_ggml_format_name(result, "%s (view)", src->name);
-
-    for (int i = 0; i < LM_GGML_MAX_DIMS; i++) {
-        result->nb[i] = src->nb[i];
-    }
 
     return result;
 }
@@ -2184,39 +2186,6 @@ struct lm_ggml_tensor * lm_ggml_add_id(
     result->src[2] = ids;
 
     return result;
-}
-
-// lm_ggml_add1
-
-static struct lm_ggml_tensor * lm_ggml_add1_impl(
-        struct lm_ggml_context * ctx,
-        struct lm_ggml_tensor  * a,
-        struct lm_ggml_tensor  * b,
-        bool                  inplace) {
-    LM_GGML_ASSERT(lm_ggml_is_scalar(b));
-    LM_GGML_ASSERT(lm_ggml_is_padded_1d(a));
-
-    struct lm_ggml_tensor * result = inplace ? lm_ggml_view_tensor(ctx, a) : lm_ggml_dup_tensor(ctx, a);
-
-    result->op     = LM_GGML_OP_ADD1;
-    result->src[0] = a;
-    result->src[1] = b;
-
-    return result;
-}
-
-struct lm_ggml_tensor * lm_ggml_add1(
-        struct lm_ggml_context * ctx,
-        struct lm_ggml_tensor  * a,
-        struct lm_ggml_tensor  * b) {
-    return lm_ggml_add1_impl(ctx, a, b, false);
-}
-
-struct lm_ggml_tensor * lm_ggml_add1_inplace(
-        struct lm_ggml_context * ctx,
-        struct lm_ggml_tensor  * a,
-        struct lm_ggml_tensor  * b) {
-    return lm_ggml_add1_impl(ctx, a, b, true);
 }
 
 // lm_ggml_acc
@@ -2966,7 +2935,7 @@ static struct lm_ggml_tensor * lm_ggml_glu_impl(
     }
 
     int64_t ne[LM_GGML_MAX_DIMS] = { a->ne[0] / 2 }; for (int i = 1; i < LM_GGML_MAX_DIMS; i++) ne[i] = a->ne[i];
-    struct lm_ggml_tensor * result = lm_ggml_new_tensor_impl(ctx, a->type, LM_GGML_MAX_DIMS, b ? a->ne : ne, NULL, 0);
+    struct lm_ggml_tensor * result = lm_ggml_new_tensor_impl(ctx, a->type, LM_GGML_MAX_DIMS, b ? a->ne : ne, NULL, NULL, 0);
 
     lm_ggml_set_op_params_i32(result, 0, (int32_t) op);
     lm_ggml_set_op_params_i32(result, 1, (int32_t) swapped);
@@ -3433,16 +3402,6 @@ struct lm_ggml_tensor * lm_ggml_mul_mat(
     return result;
 }
 
-void lm_ggml_mul_mat_set_prec(
-        struct lm_ggml_tensor * a,
-        enum lm_ggml_prec       prec) {
-    LM_GGML_ASSERT(a->op == LM_GGML_OP_MUL_MAT);
-
-    const int32_t prec_i32 = (int32_t) prec;
-
-    lm_ggml_set_op_params_i32(a, 0, prec_i32);
-}
-
 void lm_ggml_mul_mat_set_hint(
         struct lm_ggml_tensor * a,
         enum lm_ggml_op_hint    hint) {
@@ -3531,7 +3490,7 @@ static struct lm_ggml_tensor * lm_ggml_scale_impl(
         float                 s,
         float                 b,
         bool                  inplace) {
-    LM_GGML_ASSERT(lm_ggml_is_padded_1d(a));
+    LM_GGML_ASSERT(lm_ggml_is_contiguous_rows(a));
 
     struct lm_ggml_tensor * result = inplace ? lm_ggml_view_tensor(ctx, a) : lm_ggml_dup_tensor(ctx, a);
 
@@ -3775,7 +3734,7 @@ struct lm_ggml_tensor * lm_ggml_reshape(
     // as only the shape of b is relevant, and not its memory layout, b is allowed to be non contiguous.
     LM_GGML_ASSERT(lm_ggml_nelements(a) == lm_ggml_nelements(b));
 
-    struct lm_ggml_tensor * result = lm_ggml_new_tensor_impl(ctx, a->type, LM_GGML_MAX_DIMS, b->ne, a, 0);
+    struct lm_ggml_tensor * result = lm_ggml_new_tensor_impl(ctx, a->type, LM_GGML_MAX_DIMS, b->ne, NULL, a, 0);
     lm_ggml_format_name(result, "%s (reshaped)", a->name);
 
     result->op     = LM_GGML_OP_RESHAPE;
@@ -3792,7 +3751,7 @@ struct lm_ggml_tensor * lm_ggml_reshape_1d(
     LM_GGML_ASSERT(lm_ggml_nelements(a) == ne0);
 
     const int64_t ne[1] = { ne0 };
-    struct lm_ggml_tensor * result = lm_ggml_new_tensor_impl(ctx, a->type, 1, ne, a, 0);
+    struct lm_ggml_tensor * result = lm_ggml_new_tensor_impl(ctx, a->type, 1, ne, NULL, a, 0);
     lm_ggml_format_name(result, "%s (reshaped)", a->name);
 
     result->op     = LM_GGML_OP_RESHAPE;
@@ -3810,7 +3769,7 @@ struct lm_ggml_tensor * lm_ggml_reshape_2d(
     LM_GGML_ASSERT(lm_ggml_nelements(a) == ne0*ne1);
 
     const int64_t ne[2] = { ne0, ne1 };
-    struct lm_ggml_tensor * result = lm_ggml_new_tensor_impl(ctx, a->type, 2, ne, a, 0);
+    struct lm_ggml_tensor * result = lm_ggml_new_tensor_impl(ctx, a->type, 2, ne, NULL, a, 0);
     lm_ggml_format_name(result, "%s (reshaped)", a->name);
 
     result->op     = LM_GGML_OP_RESHAPE;
@@ -3829,7 +3788,7 @@ struct lm_ggml_tensor * lm_ggml_reshape_3d(
     LM_GGML_ASSERT(lm_ggml_nelements(a) == ne0*ne1*ne2);
 
     const int64_t ne[3] = { ne0, ne1, ne2 };
-    struct lm_ggml_tensor * result = lm_ggml_new_tensor_impl(ctx, a->type, 3, ne, a, 0);
+    struct lm_ggml_tensor * result = lm_ggml_new_tensor_impl(ctx, a->type, 3, ne, NULL, a, 0);
     lm_ggml_format_name(result, "%s (reshaped)", a->name);
 
     result->op     = LM_GGML_OP_RESHAPE;
@@ -3849,7 +3808,7 @@ struct lm_ggml_tensor * lm_ggml_reshape_4d(
     LM_GGML_ASSERT(lm_ggml_nelements(a) == ne0*ne1*ne2*ne3);
 
     const int64_t ne[4] = { ne0, ne1, ne2, ne3 };
-    struct lm_ggml_tensor * result = lm_ggml_new_tensor_impl(ctx, a->type, 4, ne, a, 0);
+    struct lm_ggml_tensor * result = lm_ggml_new_tensor_impl(ctx, a->type, 4, ne, NULL, a, 0);
     lm_ggml_format_name(result, "%s (reshaped)", a->name);
 
     result->op     = LM_GGML_OP_RESHAPE;
@@ -3863,8 +3822,12 @@ static struct lm_ggml_tensor * lm_ggml_view_impl(
         struct lm_ggml_tensor  * a,
         int                   n_dims,
         const int64_t       * ne,
+        const size_t        * nb,
         size_t                offset) {
-    struct lm_ggml_tensor * result = lm_ggml_new_tensor_impl(ctx, a->type, n_dims, ne, a, offset);
+    // a strided view counts its strides from elements that are contiguous along dim 0 of its source
+    LM_GGML_ASSERT(nb == NULL || a->nb[0] == lm_ggml_type_size(a->type));
+
+    struct lm_ggml_tensor * result = lm_ggml_new_tensor_impl(ctx, a->type, n_dims, ne, nb, a, offset);
     lm_ggml_format_name(result, "%s (view)", a->name);
 
     lm_ggml_set_op_params(result, &offset, sizeof(offset));
@@ -3882,7 +3845,7 @@ struct lm_ggml_tensor * lm_ggml_view_1d(
         struct lm_ggml_tensor  * a,
         int64_t               ne0,
         size_t                offset) {
-    struct lm_ggml_tensor * result = lm_ggml_view_impl(ctx, a, 1, &ne0, offset);
+    struct lm_ggml_tensor * result = lm_ggml_view_impl(ctx, a, 1, &ne0, NULL, offset);
 
     return result;
 }
@@ -3897,12 +3860,9 @@ struct lm_ggml_tensor * lm_ggml_view_2d(
         size_t                nb1,
         size_t                offset) {
     const int64_t ne[2] = { ne0, ne1 };
+    const size_t  nb[4] = { lm_ggml_type_size(a->type), nb1, nb1*ne1, nb1*ne1 };
 
-    struct lm_ggml_tensor * result = lm_ggml_view_impl(ctx, a, 2, ne, offset);
-
-    result->nb[1] = nb1;
-    result->nb[2] = result->nb[1]*ne1;
-    result->nb[3] = result->nb[2];
+    struct lm_ggml_tensor * result = lm_ggml_view_impl(ctx, a, 2, ne, nb, offset);
 
     return result;
 }
@@ -3919,12 +3879,9 @@ struct lm_ggml_tensor * lm_ggml_view_3d(
         size_t                nb2,
         size_t                offset) {
     const int64_t ne[3] = { ne0, ne1, ne2 };
+    const size_t  nb[4] = { lm_ggml_type_size(a->type), nb1, nb2, nb2*ne2 };
 
-    struct lm_ggml_tensor * result = lm_ggml_view_impl(ctx, a, 3, ne, offset);
-
-    result->nb[1] = nb1;
-    result->nb[2] = nb2;
-    result->nb[3] = result->nb[2]*ne2;
+    struct lm_ggml_tensor * result = lm_ggml_view_impl(ctx, a, 3, ne, nb, offset);
 
     return result;
 }
@@ -3943,12 +3900,9 @@ struct lm_ggml_tensor * lm_ggml_view_4d(
         size_t                nb3,
         size_t                offset) {
     const int64_t ne[4] = { ne0, ne1, ne2, ne3 };
+    const size_t  nb[4] = { lm_ggml_type_size(a->type), nb1, nb2, nb3 };
 
-    struct lm_ggml_tensor * result = lm_ggml_view_impl(ctx, a, 4, ne, offset);
-
-    result->nb[1] = nb1;
-    result->nb[2] = nb2;
-    result->nb[3] = nb3;
+    struct lm_ggml_tensor * result = lm_ggml_view_impl(ctx, a, 4, ne, nb, offset);
 
     return result;
 }
@@ -4119,70 +4073,6 @@ struct lm_ggml_tensor * lm_ggml_diag(
     result->src[0] = a;
 
     return result;
-}
-
-// lm_ggml_diag_mask_inf
-
-static struct lm_ggml_tensor * lm_ggml_diag_mask_inf_impl(
-        struct lm_ggml_context * ctx,
-        struct lm_ggml_tensor  * a,
-        int                   n_past,
-        bool                  inplace) {
-    struct lm_ggml_tensor * result = inplace ? lm_ggml_view_tensor(ctx, a) : lm_ggml_dup_tensor(ctx, a);
-
-    int32_t params[] = { n_past };
-    lm_ggml_set_op_params(result, params, sizeof(params));
-
-    result->op     = LM_GGML_OP_DIAG_MASK_INF;
-    result->src[0] = a;
-
-    return result;
-}
-
-struct lm_ggml_tensor * lm_ggml_diag_mask_inf(
-        struct lm_ggml_context * ctx,
-        struct lm_ggml_tensor  * a,
-        int                   n_past) {
-    return lm_ggml_diag_mask_inf_impl(ctx, a, n_past, false);
-}
-
-struct lm_ggml_tensor * lm_ggml_diag_mask_inf_inplace(
-        struct lm_ggml_context * ctx,
-        struct lm_ggml_tensor  * a,
-        int                   n_past) {
-    return lm_ggml_diag_mask_inf_impl(ctx, a, n_past, true);
-}
-
-// lm_ggml_diag_mask_zero
-
-static struct lm_ggml_tensor * lm_ggml_diag_mask_zero_impl(
-        struct lm_ggml_context * ctx,
-        struct lm_ggml_tensor  * a,
-        int                   n_past,
-        bool                  inplace) {
-    struct lm_ggml_tensor * result = inplace ? lm_ggml_view_tensor(ctx, a) : lm_ggml_dup_tensor(ctx, a);
-
-    int32_t params[] = { n_past };
-    lm_ggml_set_op_params(result, params, sizeof(params));
-
-    result->op     = LM_GGML_OP_DIAG_MASK_ZERO;
-    result->src[0] = a;
-
-    return result;
-}
-
-struct lm_ggml_tensor * lm_ggml_diag_mask_zero(
-        struct lm_ggml_context * ctx,
-        struct lm_ggml_tensor  * a,
-        int                   n_past) {
-    return lm_ggml_diag_mask_zero_impl(ctx, a, n_past, false);
-}
-
-struct lm_ggml_tensor * lm_ggml_diag_mask_zero_inplace(
-        struct lm_ggml_context * ctx,
-        struct lm_ggml_tensor  * a,
-        int                   n_past) {
-    return lm_ggml_diag_mask_zero_impl(ctx, a, n_past, true);
 }
 
 // lm_ggml_clamp
@@ -4378,7 +4268,7 @@ static struct lm_ggml_tensor * lm_ggml_rope_impl(
 
     struct lm_ggml_tensor * result = inplace ? lm_ggml_view_tensor(ctx, a) : lm_ggml_dup_tensor(ctx, a);
 
-    int32_t params[16] = { /*n_past*/ 0, n_dims, mode, /*n_ctx*/ 0, n_ctx_orig };
+    int32_t params[16] = { /*n_past*/ 0, n_dims, mode, /*no_trunc*/ 0, n_ctx_orig };
     memcpy(params +  5, &freq_base,    sizeof(float));
     memcpy(params +  6, &freq_scale,   sizeof(float));
     memcpy(params +  7, &ext_factor,   sizeof(float));
@@ -4506,44 +4396,6 @@ struct lm_ggml_tensor * lm_ggml_rope_ext_inplace(
     );
 }
 
-struct lm_ggml_tensor * lm_ggml_rope_custom(
-        struct lm_ggml_context * ctx,
-        struct lm_ggml_tensor  * a,
-        struct lm_ggml_tensor  * b,
-        int                   n_dims,
-        int                   mode,
-        int                   n_ctx_orig,
-        float                 freq_base,
-        float                 freq_scale,
-        float                 ext_factor,
-        float                 attn_factor,
-        float                 beta_fast,
-        float                 beta_slow) {
-    return lm_ggml_rope_impl(
-        ctx, a, b, NULL, n_dims, NULL, mode, n_ctx_orig, freq_base, freq_scale,
-        ext_factor, attn_factor, beta_fast, beta_slow, false
-    );
-}
-
-struct lm_ggml_tensor * lm_ggml_rope_custom_inplace(
-        struct lm_ggml_context * ctx,
-        struct lm_ggml_tensor  * a,
-        struct lm_ggml_tensor  * b,
-        int                   n_dims,
-        int                   mode,
-        int                   n_ctx_orig,
-        float                 freq_base,
-        float                 freq_scale,
-        float                 ext_factor,
-        float                 attn_factor,
-        float                 beta_fast,
-        float                 beta_slow) {
-    return lm_ggml_rope_impl(
-        ctx, a, b, NULL, n_dims, NULL, mode, n_ctx_orig, freq_base, freq_scale,
-        ext_factor, attn_factor, beta_fast, beta_slow, true
-    );
-}
-
 // Apparently solving `n_rot = 2pi * x * base^((2 * max_pos_emb) / n_dims)` for x, we get
 // `corr_dim(n_rot) = n_dims * log(max_pos_emb / (n_rot * 2pi)) / (2 * log(base))`
 static float lm_ggml_rope_yarn_corr_dim(int n_dims, int n_ctx_orig, float n_rot, float base) {
@@ -4551,11 +4403,15 @@ static float lm_ggml_rope_yarn_corr_dim(int n_dims, int n_ctx_orig, float n_rot,
 }
 
 void lm_ggml_rope_yarn_corr_dims(
-    int n_dims, int n_ctx_orig, float freq_base, float beta_fast, float beta_slow, float dims[2]
+    int n_dims, int n_ctx_orig, float freq_base, float beta_fast, float beta_slow, bool truncate, float dims[2]
 ) {
     // start and end correction dims
-    float start = floorf(lm_ggml_rope_yarn_corr_dim(n_dims, n_ctx_orig, beta_fast, freq_base));
-    float end   =  ceilf(lm_ggml_rope_yarn_corr_dim(n_dims, n_ctx_orig, beta_slow, freq_base));
+    float start = lm_ggml_rope_yarn_corr_dim(n_dims, n_ctx_orig, beta_fast, freq_base);
+    float end   = lm_ggml_rope_yarn_corr_dim(n_dims, n_ctx_orig, beta_slow, freq_base);
+    if (truncate) {
+        start = floorf(start);
+        end   = ceilf(end);
+    }
     dims[0] = MAX(0, start);
     dims[1] = MIN(n_dims - 1, end);
 }
@@ -4614,6 +4470,19 @@ struct lm_ggml_tensor * lm_ggml_rope_set_offset(
 
     lm_ggml_set_op_params_i32(a, 15, n_offs);
     return a;
+}
+
+struct lm_ggml_tensor * lm_ggml_rope_set_truncate(
+        struct lm_ggml_tensor * a,
+        bool                 truncate) {
+    LM_GGML_ASSERT(a->op == LM_GGML_OP_ROPE || a->op == LM_GGML_OP_ROPE_BACK);
+    lm_ggml_set_op_params_i32(a, 3, !truncate);
+    return a;
+}
+
+bool lm_ggml_rope_get_truncate(const struct lm_ggml_tensor * a) {
+    LM_GGML_ASSERT(a->op == LM_GGML_OP_ROPE || a->op == LM_GGML_OP_ROPE_BACK);
+    return lm_ggml_get_op_params_i32(a, 3) == 0;
 }
 
 static int64_t lm_ggml_calc_conv_output_size(int64_t ins, int64_t ks, int s, int p, int d) {
@@ -5266,17 +5135,6 @@ struct lm_ggml_tensor * lm_ggml_upscale(
     return lm_ggml_interpolate_impl(ctx, a, a->ne[0] * scale_factor, a->ne[1] * scale_factor, a->ne[2], a->ne[3], mode);
 }
 
-struct lm_ggml_tensor * lm_ggml_upscale_ext(
-        struct lm_ggml_context * ctx,
-        struct lm_ggml_tensor  * a,
-        int                   ne0,
-        int                   ne1,
-        int                   ne2,
-        int                   ne3,
-        enum lm_ggml_scale_mode  mode) {
-    return lm_ggml_interpolate_impl(ctx, a, ne0, ne1, ne2, ne3, mode);
-}
-
 struct lm_ggml_tensor * lm_ggml_interpolate(
         struct lm_ggml_context * ctx,
         struct lm_ggml_tensor  * a,
@@ -5407,10 +5265,10 @@ struct lm_ggml_tensor * lm_ggml_roll(
         int                   shift2,
         int                   shift3) {
     LM_GGML_ASSERT(a->nb[0] == lm_ggml_type_size(a->type));
-    LM_GGML_ASSERT(abs(shift0) < a->ne[0]);
-    LM_GGML_ASSERT(abs(shift1) < a->ne[1]);
-    LM_GGML_ASSERT(abs(shift2) < a->ne[2]);
-    LM_GGML_ASSERT(abs(shift3) < a->ne[3]);
+    LM_GGML_ASSERT(shift0 > -a->ne[0] && shift0 < a->ne[0]);
+    LM_GGML_ASSERT(shift1 > -a->ne[1] && shift1 < a->ne[1]);
+    LM_GGML_ASSERT(shift2 > -a->ne[2] && shift2 < a->ne[2]);
+    LM_GGML_ASSERT(shift3 > -a->ne[3] && shift3 < a->ne[3]);
 
     struct lm_ggml_tensor * result = lm_ggml_dup_tensor(ctx, a);
 
@@ -5575,20 +5433,30 @@ struct lm_ggml_tensor * lm_ggml_arange(
 
 // lm_ggml_flash_attn_ext
 
-struct lm_ggml_tensor * lm_ggml_flash_attn_ext(
+static struct lm_ggml_tensor * lm_ggml_flash_attn_ext_impl(
         struct lm_ggml_context * ctx,
         struct lm_ggml_tensor  * q,
         struct lm_ggml_tensor  * k,
         struct lm_ggml_tensor  * v,
         struct lm_ggml_tensor  * mask,
+        struct lm_ggml_tensor  * kv_rows,
         float                 scale,
         float                 max_bias,
         float                 logit_softcap) {
     LM_GGML_ASSERT(lm_ggml_can_mul_mat(k, q));
     // TODO: check if vT can be multiplied by (k*qT)
 
-    LM_GGML_ASSERT(q->ne[3] == k->ne[3]);
-    LM_GGML_ASSERT(q->ne[3] == v->ne[3]);
+    if (kv_rows) {
+        // k and v are shared by all q slices, kv_rows picks the rows of each slice
+        LM_GGML_ASSERT(mask && mask->ne[0] == kv_rows->ne[0]);
+        LM_GGML_ASSERT(kv_rows->type == LM_GGML_TYPE_I32 && lm_ggml_is_contiguous(kv_rows));
+        LM_GGML_ASSERT(kv_rows->ne[1] == q->ne[3] && kv_rows->ne[2] == 1 && kv_rows->ne[3] == 1);
+        LM_GGML_ASSERT(k->ne[3] == 1);
+        LM_GGML_ASSERT(v->ne[3] == 1);
+    } else {
+        LM_GGML_ASSERT(q->ne[3] == k->ne[3]);
+        LM_GGML_ASSERT(q->ne[3] == v->ne[3]);
+    }
 
     if (mask) {
         LM_GGML_ASSERT(mask->type == LM_GGML_TYPE_F16);
@@ -5615,20 +5483,36 @@ struct lm_ggml_tensor * lm_ggml_flash_attn_ext(
     result->src[1] = k;
     result->src[2] = v;
     result->src[3] = mask;
+    result->src[5] = kv_rows;
 
     return result;
 }
 
-
-void lm_ggml_flash_attn_ext_set_prec(
-        struct lm_ggml_tensor * a,
-        enum lm_ggml_prec       prec) {
-    LM_GGML_ASSERT(a->op == LM_GGML_OP_FLASH_ATTN_EXT);
-
-    const int32_t prec_i32 = (int32_t) prec;
-
-    lm_ggml_set_op_params_i32(a, 3, prec_i32); // scale is on first pos, max_bias on second
+struct lm_ggml_tensor * lm_ggml_flash_attn_ext(
+        struct lm_ggml_context * ctx,
+        struct lm_ggml_tensor  * q,
+        struct lm_ggml_tensor  * k,
+        struct lm_ggml_tensor  * v,
+        struct lm_ggml_tensor  * mask,
+        float                 scale,
+        float                 max_bias,
+        float                 logit_softcap) {
+    return lm_ggml_flash_attn_ext_impl(ctx, q, k, v, mask, NULL, scale, max_bias, logit_softcap);
 }
+
+struct lm_ggml_tensor * lm_ggml_flash_attn_ext_rows(
+        struct lm_ggml_context * ctx,
+        struct lm_ggml_tensor  * q,
+        struct lm_ggml_tensor  * k,
+        struct lm_ggml_tensor  * v,
+        struct lm_ggml_tensor  * mask,
+        struct lm_ggml_tensor  * kv_rows,
+        float                 scale,
+        float                 max_bias,
+        float                 logit_softcap) {
+    return lm_ggml_flash_attn_ext_impl(ctx, q, k, v, mask, kv_rows, scale, max_bias, logit_softcap);
+}
+
 
 enum lm_ggml_prec lm_ggml_flash_attn_ext_get_prec(
         const struct lm_ggml_tensor * a) {
@@ -6839,22 +6723,6 @@ static void lm_ggml_acc_or_set(
     lm_ggml_build_forward_expand(cgraph, cgraph->grads[isrc]);
 }
 
-static void lm_ggml_add1_or_set(
-        struct lm_ggml_context * ctx,
-        struct lm_ggml_cgraph  * cgraph,
-        size_t                isrc,
-        struct lm_ggml_tensor  * tensor) {
-    struct lm_ggml_tensor * src = cgraph->visited_hash_set.keys[isrc];
-    LM_GGML_ASSERT(src);
-    if (cgraph->grads[isrc]) {
-        cgraph->grads[isrc] = lm_ggml_add1_impl(ctx, cgraph->grads[isrc], tensor, cgraph->grad_accs[isrc]);
-    } else {
-        cgraph->grads[isrc] = lm_ggml_repeat(ctx, tensor, src);
-    }
-    lm_ggml_format_name(cgraph->grads[isrc], "grad for %s", src->name);
-    lm_ggml_build_forward_expand(cgraph, cgraph->grads[isrc]);
-}
-
 static void lm_ggml_sub_or_set(
         struct lm_ggml_context * ctx,
         struct lm_ggml_cgraph  * cgraph,
@@ -6907,14 +6775,6 @@ static void lm_ggml_compute_backward(
                     tmp = lm_ggml_repeat_back(ctx, tmp, src1);
                 }
                 lm_ggml_add_or_set(ctx, cgraph, isrc1, tmp);
-            }
-        } break;
-        case LM_GGML_OP_ADD1: {
-            if (src0_needs_grads) {
-                lm_ggml_add_or_set(ctx, cgraph, isrc0, grad);
-            }
-            if (src1_needs_grads) {
-                lm_ggml_add_or_set(ctx, cgraph, isrc1, lm_ggml_mean(ctx, grad)); // TODO: should probably be sum instead of mean
             }
         } break;
         case LM_GGML_OP_ACC: {
@@ -6989,7 +6849,7 @@ static void lm_ggml_compute_backward(
         } break;
         case LM_GGML_OP_SUM: {
             if (src0_needs_grads) {
-                lm_ggml_add1_or_set(ctx, cgraph, isrc0, grad);
+                lm_ggml_add_or_set(ctx, cgraph, isrc0, lm_ggml_repeat(ctx, grad, src0));
             }
         } break;
         case LM_GGML_OP_SUM_ROWS: {
@@ -6999,7 +6859,7 @@ static void lm_ggml_compute_backward(
         } break;
         case LM_GGML_OP_MEAN: {
             if (src0_needs_grads) {
-                lm_ggml_add1_or_set(ctx, cgraph, isrc0, lm_ggml_scale_impl(ctx, grad, 1.0f/src0->ne[0], 0.0, false));
+                lm_ggml_add_or_set(ctx, cgraph, isrc0, lm_ggml_repeat(ctx, lm_ggml_scale_impl(ctx, grad, 1.0f/src0->ne[0], 0.0, false), src0));
             }
         } break;
         case LM_GGML_OP_REPEAT: {
@@ -7189,18 +7049,9 @@ static void lm_ggml_compute_backward(
                 // noop
             }
         } break;
-        case LM_GGML_OP_DIAG_MASK_INF: {
+        case LM_GGML_OP_TRI: {
             if (src0_needs_grads) {
-                /* lm_ggml_diag_mask_inf_impl() shouldn't be here */
-                /* ref:  https://github.com/ggml-org/llama.cpp/pull/4203#discussion_r1412377992 */
-                const int n_past = ((const int32_t *) tensor->op_params)[0];
-                lm_ggml_add_or_set(ctx, cgraph, isrc0, lm_ggml_diag_mask_zero_impl(ctx, grad, n_past, false));
-            }
-        } break;
-        case LM_GGML_OP_DIAG_MASK_ZERO: {
-            if (src0_needs_grads) {
-                const int n_past = ((const int32_t *) tensor->op_params)[0];
-                lm_ggml_add_or_set(ctx, cgraph, isrc0, lm_ggml_diag_mask_zero_impl(ctx, grad, n_past, false));
+                lm_ggml_add_or_set(ctx, cgraph, isrc0, lm_ggml_tri(ctx, grad, (enum lm_ggml_tri_type) lm_ggml_get_op_params_i32(tensor, 0)));
             }
         } break;
         case LM_GGML_OP_SOFT_MAX: {
@@ -7220,7 +7071,6 @@ static void lm_ggml_compute_backward(
                 //const int n_past = ((int32_t *) tensor->op_params)[0];
                 const int n_dims     = ((const int32_t *) tensor->op_params)[1];
                 const int mode       = ((const int32_t *) tensor->op_params)[2];
-                //const int n_ctx      = ((int32_t *) tensor->op_params)[3];
                 const int n_ctx_orig = ((const int32_t *) tensor->op_params)[4];
                 float freq_base, freq_scale, ext_factor, attn_factor, beta_fast, beta_slow;
                 int sections[4] = {0, 0, 0, 0};
@@ -7238,6 +7088,7 @@ static void lm_ggml_compute_backward(
                         mode, n_ctx_orig, freq_base, freq_scale, ext_factor, attn_factor, beta_fast, beta_slow) :
                     lm_ggml_rope_multi_back(ctx, grad, src1, src2, n_dims, sections,
                         mode, n_ctx_orig, freq_base, freq_scale, ext_factor, attn_factor, beta_fast, beta_slow);
+                lm_ggml_rope_set_truncate(rope_back, lm_ggml_rope_get_truncate(tensor));
                 lm_ggml_add_or_set(ctx, cgraph, isrc0, rope_back);
             }
             LM_GGML_ASSERT((!src2 || !src2_needs_grads) && "gradients for freq factors not implemented");
@@ -8212,6 +8063,7 @@ size_t lm_ggml_quantize_chunk(
         case LM_GGML_TYPE_Q8_0:    result = quantize_q8_0   (src + start, (char *) dst + start_row * row_size, nrows, n_per_row, imatrix); break;
         case LM_GGML_TYPE_MXFP4:   result = quantize_mxfp4  (src + start, (char *) dst + start_row * row_size, nrows, n_per_row, imatrix); break;
         case LM_GGML_TYPE_NVFP4:   result = quantize_nvfp4  (src + start, (char *) dst + start_row * row_size, nrows, n_per_row, imatrix); break;
+        case LM_GGML_TYPE_F8_E4M3: result = quantize_f8_e4m3(src + start, (char *) dst + start_row * row_size, nrows, n_per_row, imatrix); break;
         case LM_GGML_TYPE_Q2_K:    result = quantize_q2_K   (src + start, (char *) dst + start_row * row_size, nrows, n_per_row, imatrix); break;
         case LM_GGML_TYPE_Q3_K:    result = quantize_q3_K   (src + start, (char *) dst + start_row * row_size, nrows, n_per_row, imatrix); break;
         case LM_GGML_TYPE_Q4_K:    result = quantize_q4_K   (src + start, (char *) dst + start_row * row_size, nrows, n_per_row, imatrix); break;

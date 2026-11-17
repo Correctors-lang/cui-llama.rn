@@ -5,7 +5,7 @@ static constexpr int SPK_DILATIONS[3]  = { 2, 3, 4 }; // enc_dilations[1..3]
 
 // conv1d, kernel K, padding "same" (reflect), dilation d
 // x: [C, T] (ne[0]=C, ne[1]=T) -> [out_c, T]
-lm_ggml_tensor * clip_graph_qwen3tts_spkenc::conv1d_same(lm_ggml_tensor * x, lm_ggml_tensor * w, lm_ggml_tensor * b, int dilation) const {
+lm_ggml_tensor * mtmd_graph_qwen3tts_spkenc::conv1d_same(lm_ggml_tensor * x, lm_ggml_tensor * w, lm_ggml_tensor * b, int dilation) const {
     const int K   = (int) w->ne[0];
     const int IC  = (int) w->ne[1];
     const int OC  = (int) w->ne[2];
@@ -27,7 +27,7 @@ lm_ggml_tensor * clip_graph_qwen3tts_spkenc::conv1d_same(lm_ggml_tensor * x, lm_
 
     lm_ggml_tensor * w2d = lm_ggml_reshape_2d(ctx0, w, (int64_t) K * IC, OC);
     lm_ggml_tensor * y   = lm_ggml_mul_mat(ctx0, w2d, col); // [OC, T_out]
-    lm_ggml_prec_set_acc(y, LM_GGML_PREC_F32);
+    lm_ggml_prec_set_acc(y, LM_GGML_PREC_BF16);
 
     lm_ggml_tensor * b2d = lm_ggml_reshape_2d(ctx0, b, OC, 1);
     y = lm_ggml_add(ctx0, y, b2d);
@@ -36,7 +36,7 @@ lm_ggml_tensor * clip_graph_qwen3tts_spkenc::conv1d_same(lm_ggml_tensor * x, lm_
 
 // Res2Net: split channel axis into `scale` chunks, chain dilated conv1d branches
 // x: [C, T] -> [C, T]
-lm_ggml_tensor * clip_graph_qwen3tts_spkenc::res2net(lm_ggml_tensor * x, const clip_layer & layer, int dilation, int scale) const {
+lm_ggml_tensor * mtmd_graph_qwen3tts_spkenc::res2net(lm_ggml_tensor * x, const mtmd_layer & layer, int dilation, int scale) const {
     const int64_t C  = x->ne[0];
     const int64_t T  = x->ne[1];
     const int64_t Cs = C / scale;
@@ -70,7 +70,7 @@ lm_ggml_tensor * clip_graph_qwen3tts_spkenc::res2net(lm_ggml_tensor * x, const c
 }
 
 // squeeze-and-excitation gate. x: [C, T] -> [C, T]
-lm_ggml_tensor * clip_graph_qwen3tts_spkenc::se_block(lm_ggml_tensor * x, const clip_layer & layer) const {
+lm_ggml_tensor * mtmd_graph_qwen3tts_spkenc::se_block(lm_ggml_tensor * x, const mtmd_layer & layer) const {
     // temporal mean, keepdim: transpose so T is on ne[0], reduce, transpose back
     lm_ggml_tensor * x_t  = lm_ggml_cont(ctx0, lm_ggml_transpose(ctx0, x));    // [T, C]
     lm_ggml_tensor * mean = lm_ggml_mean(ctx0, x_t);                        // [1, C]
@@ -85,7 +85,7 @@ lm_ggml_tensor * clip_graph_qwen3tts_spkenc::se_block(lm_ggml_tensor * x, const 
 }
 
 // tdnn1 -> res2net -> tdnn2 -> se, plus residual. x: [C, T] -> [C, T]
-lm_ggml_tensor * clip_graph_qwen3tts_spkenc::se_res2net_block(lm_ggml_tensor * x, const clip_layer & layer, int dilation, int scale) const {
+lm_ggml_tensor * mtmd_graph_qwen3tts_spkenc::se_res2net_block(lm_ggml_tensor * x, const mtmd_layer & layer, int dilation, int scale) const {
     lm_ggml_tensor * residual = x;
     lm_ggml_tensor * h  = conv1d_same(x, layer.conv_pw1_w, layer.conv_pw1_b, 1); // tdnn1
     h = lm_ggml_relu(ctx0, h);
@@ -97,7 +97,7 @@ lm_ggml_tensor * clip_graph_qwen3tts_spkenc::se_res2net_block(lm_ggml_tensor * x
 }
 
 // attentive statistics pooling. x: [C, T] -> [2*C, 1]
-lm_ggml_tensor * clip_graph_qwen3tts_spkenc::attentive_stats_pool(lm_ggml_tensor * x) const {
+lm_ggml_tensor * mtmd_graph_qwen3tts_spkenc::attentive_stats_pool(lm_ggml_tensor * x) const {
     const int64_t T = x->ne[1];
 
     // mean over T: [C, 1]
@@ -151,7 +151,7 @@ lm_ggml_tensor * clip_graph_qwen3tts_spkenc::attentive_stats_pool(lm_ggml_tensor
     return lm_ggml_concat(ctx0, w_mean, w_std, 0); // [2C, 1]
 }
 
-lm_ggml_cgraph * clip_graph_qwen3tts_spkenc::build() {
+lm_ggml_cgraph * mtmd_graph_qwen3tts_spkenc::build() {
     // inp_raw: [T, n_mel, 1, 1], from mtmd_audio_preprocessor_qwen3tts_spk
     lm_ggml_tensor * inp = build_inp_raw(1);
     inp = lm_ggml_reshape_2d(ctx0, inp, inp->ne[0], inp->ne[1]);

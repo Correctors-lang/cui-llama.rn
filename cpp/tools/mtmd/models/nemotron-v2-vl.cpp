@@ -1,6 +1,6 @@
 #include "models.h"
 
-lm_ggml_cgraph * clip_graph_nemotron_v2_vl::build() {
+lm_ggml_cgraph * mtmd_graph_nemotron_v2_vl::build() {
     LM_GGML_ASSERT(model.class_embedding != nullptr);
     LM_GGML_ASSERT(model.position_embeddings != nullptr);
 

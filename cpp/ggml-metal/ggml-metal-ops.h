@@ -45,6 +45,7 @@ size_t lm_ggml_metal_op_flash_attn_ext_extra_blk(const struct lm_ggml_tensor * o
 size_t lm_ggml_metal_op_flash_attn_ext_extra_tmp(const struct lm_ggml_tensor * op);
 size_t lm_ggml_metal_op_flash_attn_ext_extra_kv_f16(const struct lm_ggml_tensor * op);
 size_t lm_ggml_metal_op_flash_attn_ext_extra_idx(const struct lm_ggml_tensor * op);
+size_t lm_ggml_metal_op_flash_attn_ext_extra_rows(const struct lm_ggml_tensor * op);
 
 size_t lm_ggml_metal_op_argmax_extra(const struct lm_ggml_tensor * op);
 
@@ -60,6 +61,7 @@ int lm_ggml_metal_op_get_rows          (lm_ggml_metal_op_t ctx, int idx);
 int lm_ggml_metal_op_set_rows          (lm_ggml_metal_op_t ctx, int idx);
 int lm_ggml_metal_op_diag              (lm_ggml_metal_op_t ctx, int idx);
 int lm_ggml_metal_op_lightning_indexer (lm_ggml_metal_op_t ctx, int idx);
+int lm_ggml_metal_op_top_k_mask        (lm_ggml_metal_op_t ctx, int idx);
 int lm_ggml_metal_op_dsv4_hc           (lm_ggml_metal_op_t ctx, int idx);
 int lm_ggml_metal_op_soft_max          (lm_ggml_metal_op_t ctx, int idx);
 int lm_ggml_metal_op_ssm_conv          (lm_ggml_metal_op_t ctx, int idx);

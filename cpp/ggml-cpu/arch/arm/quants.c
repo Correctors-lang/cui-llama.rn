@@ -287,6 +287,9 @@ void lm_ggml_vec_dot_q2_0_q8_0(int n, float * LM_GGML_RESTRICT s, size_t bs, con
 
     sumf = vaddvq_f32(sumv);
 #else
+    UNUSED(nb);
+    UNUSED(x);
+    UNUSED(y);
     lm_ggml_vec_dot_q2_0_q8_0_generic(n, s, bs, vx, bx, vy, by, nrc);
     return;
 #endif

@@ -1,8 +1,8 @@
 #include "models.h"
 
-lm_ggml_tensor * clip_graph_mimovl::build_mm(lm_ggml_tensor * w, lm_ggml_tensor * x) const {
+lm_ggml_tensor * mtmd_graph_mimovl::build_mm(lm_ggml_tensor * w, lm_ggml_tensor * x) const {
     lm_ggml_tensor * cur = lm_ggml_mul_mat(ctx0, w, x);
-    lm_ggml_prec_set_acc(cur, LM_GGML_PREC_F32);
+    lm_ggml_prec_set_acc(cur, LM_GGML_PREC_BF16);
     return cur;
 }
 
@@ -19,7 +19,7 @@ lm_ggml_tensor * clip_graph_mimovl::build_mm(lm_ggml_tensor * w, lm_ggml_tensor 
 //   4. 1D banded sliding window (|q-k| > window_size -> -inf) as a
 //      single 2D mask broadcast across heads.
 //   5. Per-block MLP biases.
-lm_ggml_cgraph * clip_graph_mimovl::build() {
+lm_ggml_cgraph * mtmd_graph_mimovl::build() {
     LM_GGML_ASSERT(model.patch_embeddings_0 != nullptr);
     LM_GGML_ASSERT(model.patch_embeddings_1 != nullptr);
     LM_GGML_ASSERT(model.class_embedding == nullptr);

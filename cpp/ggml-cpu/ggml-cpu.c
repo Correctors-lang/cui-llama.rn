@@ -86,6 +86,9 @@ float lm_ggml_table_f32_e8m0_half[1 << 8];
 // precomputed f32 table for ue4m3 (1 KB) (simd-mappings.h)
 float lm_ggml_table_f32_ue4m3[1 << 8];
 
+// Signed FP8 needs its own table: UE4M3 ignores the sign, halves values for NVFP4, and maps NaN to zero.
+float lm_ggml_table_f32_f8_e4m3[1 << 8];
+
 #if defined(__ARM_ARCH)
 struct lm_ggml_arm_arch_features_type {
     int sve_cnt;
@@ -221,8 +224,8 @@ static const struct lm_ggml_type_traits_cpu type_traits_cpu[LM_GGML_TYPE_COUNT] 
     },
     [LM_GGML_TYPE_F16] = {
         .from_float               = (lm_ggml_from_float_t) lm_ggml_cpu_fp32_to_fp16,
-        .vec_dot                  = (lm_ggml_vec_dot_t) lm_ggml_vec_dot_f16,
-        .vec_dot_type             = LM_GGML_TYPE_F16,
+        .vec_dot                  = (lm_ggml_vec_dot_t) lm_ggml_vec_dot_f16_f32,
+        .vec_dot_type             = LM_GGML_TYPE_F32,
         .nrows                    = 1,
     },
     [LM_GGML_TYPE_Q1_0] = {
@@ -294,6 +297,12 @@ static const struct lm_ggml_type_traits_cpu type_traits_cpu[LM_GGML_TYPE_COUNT] 
         .from_float               = quantize_row_nvfp4,
         .vec_dot                  = lm_ggml_vec_dot_nvfp4_q8_0,
         .vec_dot_type             = LM_GGML_TYPE_Q8_0,
+        .nrows                    = 1,
+    },
+    [LM_GGML_TYPE_F8_E4M3] = {
+        .from_float               = quantize_row_f8_e4m3,
+        .vec_dot                  = lm_ggml_vec_dot_f8_e4m3_f32,
+        .vec_dot_type             = LM_GGML_TYPE_F32,
         .nrows                    = 1,
     },
     [LM_GGML_TYPE_Q2_K] = {
@@ -737,7 +746,7 @@ static void lm_ggml_init_arm_arch_features(void) {}
 #endif
 #endif // __ARM_ARCH
 
-#if defined(__riscv) && defined(__riscv_v_intrinsic)
+#if defined(__riscv) && defined(__riscv_v)
 #include <riscv_vector.h>
 static void lm_ggml_init_riscv_arch_features(void) {
     lm_ggml_riscv_arch_features.rvv_vlen = __riscv_vlenb();
@@ -1275,9 +1284,12 @@ void lm_ggml_compute_forward_mul_mat(
     const int ith = params->ith;
     const int nth = params->nth;
 
-    enum lm_ggml_type           const vec_dot_type         = type_traits_cpu[src0->type].vec_dot_type;
-    lm_ggml_from_float_t        const from_float           = type_traits_cpu[vec_dot_type].from_float;
-    int64_t                  const vec_dot_num_rows     = type_traits_cpu[src0->type].nrows;
+    enum lm_ggml_type    const vec_dot_type     = type_traits_cpu[src0->type].vec_dot_type;
+    lm_ggml_from_float_t const from_float       = type_traits_cpu[vec_dot_type].from_float;
+    int64_t           const vec_dot_num_rows = type_traits_cpu[src0->type].nrows;
+
+    // TODO: a more efficient F16 x F16 path can be used here if lm_ggml_prec_get_src(dst, 1) allows converting src1 to F16
+    //       the code needs to be refactored to enable this (src1 is currently converted based on vec_dot_type alone)
 
     LM_GGML_ASSERT(ne0 == ne01);
     LM_GGML_ASSERT(ne1 == ne11);
@@ -1500,8 +1512,8 @@ static void lm_ggml_compute_forward_mul_mat_id_one_chunk(
 
     const enum lm_ggml_type type = src0->type;
 
-    lm_ggml_vec_dot_t    const vec_dot      = type_traits_cpu[type].vec_dot;
-    enum lm_ggml_type    const vec_dot_type = type_traits_cpu[type].vec_dot_type;
+    lm_ggml_vec_dot_t const vec_dot      = type_traits_cpu[type].vec_dot;
+    enum lm_ggml_type const vec_dot_type = type_traits_cpu[type].vec_dot_type;
 
     const int64_t blck_0 = 16;
     const int64_t blck_1 = 16;
@@ -1568,8 +1580,11 @@ static void lm_ggml_compute_forward_mul_mat_id(
 
     const bool src1_cont = lm_ggml_is_contiguous(src1);
 
-    enum lm_ggml_type    const vec_dot_type    = type_traits_cpu[type].vec_dot_type;
-    lm_ggml_from_float_t const from_float      = type_traits_cpu[vec_dot_type].from_float;
+    enum lm_ggml_type    const vec_dot_type = type_traits_cpu[type].vec_dot_type;
+    lm_ggml_from_float_t const from_float   = type_traits_cpu[vec_dot_type].from_float;
+
+    // TODO: a more efficient F16 x F16 path can be used here if lm_ggml_prec_get_src(dst, 1) allows converting src1 to F16
+    //       the code needs to be refactored to enable this (src1 is currently converted based on vec_dot_type alone)
 
     // we don't support permuted src0 or src1
     LM_GGML_ASSERT(nb00 == lm_ggml_type_size(type));
@@ -1767,10 +1782,6 @@ static void lm_ggml_compute_forward(struct lm_ggml_compute_params * params, stru
             {
                 lm_ggml_compute_forward_add_id(params, tensor);
             } break;
-        case LM_GGML_OP_ADD1:
-            {
-                lm_ggml_compute_forward_add1(params, tensor);
-            } break;
         case LM_GGML_OP_ACC:
             {
                 lm_ggml_compute_forward_acc(params, tensor);
@@ -1910,14 +1921,6 @@ static void lm_ggml_compute_forward(struct lm_ggml_compute_params * params, stru
         case LM_GGML_OP_DIAG:
             {
                 lm_ggml_compute_forward_diag(params, tensor);
-            } break;
-        case LM_GGML_OP_DIAG_MASK_INF:
-            {
-                lm_ggml_compute_forward_diag_mask_inf(params, tensor);
-            } break;
-        case LM_GGML_OP_DIAG_MASK_ZERO:
-            {
-                lm_ggml_compute_forward_diag_mask_zero(params, tensor);
             } break;
         case LM_GGML_OP_SOFT_MAX:
             {
@@ -2270,7 +2273,6 @@ static int lm_ggml_get_n_tasks(struct lm_ggml_tensor * node, int n_threads) {
         case LM_GGML_OP_CONT:
         case LM_GGML_OP_ADD:
         case LM_GGML_OP_ADD_ID:
-        case LM_GGML_OP_ADD1:
         case LM_GGML_OP_ACC:
         case LM_GGML_OP_CUMSUM:
         case LM_GGML_OP_TRI:
@@ -2392,8 +2394,6 @@ static int lm_ggml_get_n_tasks(struct lm_ggml_tensor * node, int n_threads) {
             {
                 n_tasks = 1;
             } break;
-        case LM_GGML_OP_DIAG_MASK_ZERO:
-        case LM_GGML_OP_DIAG_MASK_INF:
         case LM_GGML_OP_SOFT_MAX_BACK:
         case LM_GGML_OP_ROPE:
         case LM_GGML_OP_ROPE_BACK:
@@ -2874,9 +2874,8 @@ struct lm_ggml_cplan lm_ggml_graph_plan(
                     } break;
                 case LM_GGML_OP_ADD:
                 case LM_GGML_OP_ADD_ID:
-                case LM_GGML_OP_ADD1:
                     {
-                        if (lm_ggml_is_quantized(node->src[0]->type)) {
+                        if (lm_ggml_is_quantized(node->src[0]->type) || node->src[0]->type == LM_GGML_TYPE_F8_E4M3) {
                             cur = lm_ggml_type_size(LM_GGML_TYPE_F32) * node->src[0]->ne[0] * n_tasks;
                         }
                     } break;
@@ -2924,7 +2923,7 @@ struct lm_ggml_cplan lm_ggml_graph_plan(
                     } break;
                 case LM_GGML_OP_OUT_PROD:
                     {
-                        if (lm_ggml_is_quantized(node->src[0]->type) ||
+                        if (lm_ggml_is_quantized(node->src[0]->type) || node->src[0]->type == LM_GGML_TYPE_F8_E4M3 ||
                             node->src[0]->type == LM_GGML_TYPE_F16) {
                             cur = lm_ggml_type_size(LM_GGML_TYPE_F32) * node->src[0]->ne[0] * n_tasks;
                         }
@@ -2956,8 +2955,8 @@ struct lm_ggml_cplan lm_ggml_graph_plan(
                         if ((node->src[0]->type == LM_GGML_TYPE_F16 ||
                              node->src[0]->type == LM_GGML_TYPE_BF16) &&
                             node->src[1]->type == LM_GGML_TYPE_F32) {
+                            cur += sizeof(float)*ne10*ne11;
                             cur += sizeof(lm_ggml_fp16_t)*ne00*ne01*ne02;
-                            cur += sizeof(lm_ggml_fp16_t)*ne10*ne11;
                         } else if (node->src[0]->type == LM_GGML_TYPE_F32 &&
                                    node->src[1]->type == LM_GGML_TYPE_F32) {
                             cur += sizeof(float)*ne00*ne01*ne02;
@@ -2986,8 +2985,8 @@ struct lm_ggml_cplan lm_ggml_graph_plan(
                         LM_GGML_ASSERT(node->src[0]->type == LM_GGML_TYPE_F16 || node->src[0]->type == LM_GGML_TYPE_F32);
                         LM_GGML_ASSERT(node->src[1]->type == LM_GGML_TYPE_F32);
 
+                        cur += sizeof(float) * ne10 * ne11 * ne12 * ne13;
                         cur += lm_ggml_type_size(node->src[0]->type) * ne00 * ne01 * ne02 * ne03;
-                        cur += lm_ggml_type_size(node->src[0]->type) * ne10 * ne11 * ne12 * ne13;
 
                     } break;
                 case LM_GGML_OP_TOP_K:
@@ -3547,7 +3546,7 @@ void lm_ggml_cpu_fp16_to_fp32(const lm_ggml_fp16_t * x, float * y, int64_t n) {
         _mm_storeu_ps(y + i, y_vec);
     }
 
-#elif defined(__riscv_v_intrinsic) && defined(__riscv_zvfhmin)
+#elif defined(__riscv_v) && defined(__riscv_zvfhmin)
     // calculate step size
     const int epr = __riscv_vsetvlmax_e16m2();
     const int step = epr * 2;
@@ -3617,7 +3616,7 @@ void lm_ggml_cpu_bf16_to_fp32(const lm_ggml_bf16_t * x, float * y, int64_t n) {
                                         (const __m128i *)(x + i))),
                                 16)));
     }
-#elif defined(__riscv_v_intrinsic) && defined(__riscv_zvfbfmin)
+#elif defined(__riscv_v) && defined(__riscv_zvfbfmin)
     // calculate step size
     const int epr = __riscv_vsetvlmax_e16m2();
     const int step = epr * 2;
@@ -3737,7 +3736,7 @@ int lm_ggml_cpu_has_arm_fma(void) {
 }
 
 int lm_ggml_cpu_has_riscv_v(void) {
-#if defined(__riscv_v_intrinsic)
+#if defined(__riscv_v)
     return 1;
 #else
     return 0;
@@ -3745,7 +3744,7 @@ int lm_ggml_cpu_has_riscv_v(void) {
 }
 
 int lm_ggml_cpu_get_rvv_vlen(void) {
-#if defined(__riscv) && defined(__riscv_v_intrinsic)
+#if defined(__riscv) && defined(__riscv_v)
     return lm_ggml_riscv_arch_features.rvv_vlen;
 #else
     return 0;
@@ -3908,6 +3907,7 @@ void lm_ggml_cpu_init(void) {
             // initialize UE4M3 table (256 entries)
             for (int i = 0; i < (1 << 8); ++i) {
                 lm_ggml_table_f32_ue4m3[i] = lm_ggml_ue4m3_to_fp32(i);
+                lm_ggml_table_f32_f8_e4m3[i] = lm_ggml_f8_e4m3_to_fp32(i);
             }
 
             const uint64_t t_end = lm_ggml_time_us(); UNUSED(t_end);
